@@ -1,0 +1,93 @@
+import type { AsteroidSlot, GameConfig } from './simulation/types';
+
+const STATION_X = 1000;
+const STATION_Y = 600;
+
+const asteroidSlots: AsteroidSlot[] = [
+  { id: 0, x: 1280, y: 470, radius: 42 },
+  { id: 1, x: 1470, y: 650, radius: 36 },
+  { id: 2, x: 1310, y: 900, radius: 44 },
+  { id: 3, x: 1020, y: 1050, radius: 38 },
+  { id: 4, x: 700, y: 1000, radius: 46 },
+  { id: 5, x: 520, y: 760, radius: 40 },
+  { id: 6, x: 600, y: 400, radius: 36 },
+  { id: 7, x: 830, y: 260, radius: 44 },
+  { id: 8, x: 1160, y: 240, radius: 34 },
+  { id: 9, x: 1420, y: 330, radius: 40 },
+  { id: 10, x: 740, y: 670, radius: 34 },
+];
+
+export function createDefaultConfig(): GameConfig {
+  return {
+    fixedTimestep: 1 / 60,
+    sector: {
+      width: 2000,
+      height: 1200,
+    },
+    view: {
+      height: 450,
+      referenceWidth: 800,
+    },
+    ship: {
+      radius: 12,
+      spawn: { x: 820, y: STATION_Y },
+      thrustAcceleration: 340,
+      drag: 0.55,
+      maxSpeed: 240,
+      lookAheadSeconds: 0.18,
+    },
+    station: {
+      id: 'belt-station',
+      name: 'Belt Station',
+      x: STATION_X,
+      y: STATION_Y,
+      radius: 55,
+      dockRadius: 120,
+    },
+    asteroids: {
+      slots: asteroidSlots.map((slot) => ({ ...slot })),
+      oreTypeId: 'ore',
+      orePerAsteroid: 10,
+      respawnDelay: 10,
+    },
+    mining: {
+      range: 170,
+      arcDegrees: 40,
+      baseRate: 4,
+      aimReticleDistance: 150,
+      flashDuration: 0.15,
+      shakeAmplitude: 3.5,
+    },
+    cargo: {
+      capacity: 20,
+    },
+    oreTypes: [{ id: 'ore', name: 'Raw ore', pricePerUnit: 5 }],
+    economy: {
+      startingCredits: 0,
+    },
+    upgrades: [
+      {
+        id: 'expanded-hold',
+        kind: 'ship',
+        name: 'Expanded hold',
+        description: 'Adds +20 cargo capacity (20 → 40).',
+        cost: 60,
+        effect: { stat: 'cargoCapacity', add: 20 },
+      },
+      {
+        id: 'improved-mining-laser',
+        kind: 'tool',
+        name: 'Improved mining laser',
+        description: 'Doubles mining rate.',
+        cost: 40,
+        effect: { stat: 'miningRate', multiplier: 2 },
+      },
+    ],
+    input: {
+      gamepadDeadzone: 0.25,
+      mouseMoveThreshold: 6,
+    },
+  };
+}
+
+export const defaultConfig: GameConfig = createDefaultConfig();
