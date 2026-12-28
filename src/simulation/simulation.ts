@@ -324,7 +324,7 @@ export class Simulation {
   private miningProgress = 0;
   private miningTargetId: number | null = null;
   private story: StoryState | null = null;
-  private refineYieldCarry = 0;
+  private refineYieldCarry: Record<string, number> = {};
 
   constructor(config: GameConfig) {
     this.config = config;
@@ -458,12 +458,14 @@ export class Simulation {
     for (const [id, count] of Object.entries(plan.consumed)) {
       this.cargo[id] = Math.max(0, (this.cargo[id] ?? 0) - count);
     }
+    const carried = this.refineYieldCarry[plan.outputId] ?? 0;
     const exact =
-      plan.outputCount * this.skillStats.refineryYield + this.refineYieldCarry;
+      plan.outputCount * this.skillStats.refineryYield + carried;
     const granted = Math.floor(exact + 1e-9);
     const space = this.skillStats.cargoCapacity - cargoUnits(this.cargo);
     const added = Math.min(granted, space);
-    this.refineYieldCarry = Math.max(0, exact - granted) + (granted - added);
+    this.refineYieldCarry[plan.outputId] =
+      Math.max(0, exact - granted) + (granted - added);
     this.cargo[plan.outputId] =
       (this.cargo[plan.outputId] ?? 0) + added;
     this.credits -= plan.creditFee;

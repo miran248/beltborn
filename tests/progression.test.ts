@@ -615,6 +615,91 @@ describe('skill node effects', () => {
     );
   });
 
+  it('keeps refinery yield carry per output item across recipes', () => {
+    const config = saleConfig();
+    config.economy.startingCredits = 100;
+    const sim = fundedSim(config);
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 750, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 120; i += 1) sim.tick(mining, DT);
+    expect(sim.getSnapshot().cargo.used).toBe(8);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+    for (let i = 0; i < 3; i += 1) {
+      expect(sim.buySkillNode('refinery-tuning')).toEqual({ ok: true });
+    }
+    for (let i = 0; i < 2; i += 1) {
+      expect(sim.buySkillNode('yield-catalysts')).toEqual({ ok: true });
+    }
+    expect(sim.getSnapshot().skillStats.refineryYield).toBeCloseTo(1.6);
+
+    for (let i = 0; i < 3; i += 1) {
+      expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    }
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.cargo.units['refined-ingot']).toBe(4);
+
+    // The 0.8 ingot carry must not leak into alloy output: alloy grants 1.
+    expect(sim.refine('alloy')).toEqual({ ok: true });
+    snapshot = sim.getSnapshot();
+    expect(snapshot.cargo.units['refined-ingot']).toBe(1);
+    expect(snapshot.cargo.units.alloy).toBe(1);
+  });
+
+  it('applies the sell multiplier to crafted goods as well as ore', () => {
+    const config = saleConfig();
+    config.economy.startingCredits = 100;
+    const sim = fundedSim(config);
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 750, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 60; i += 1) sim.tick(mining, DT);
+    expect(sim.getSnapshot().cargo.used).toBe(4);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+    expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    expect(sim.buySkillNode('market-contacts')).toEqual({ ok: true });
+    const creditsBefore = sim.getSnapshot().credits;
+    // 2 ore: round(10 * 1.08) = 11; 1 ingot: round(18 * 1.08) = 19.
+    expect(sim.sellAll()).toEqual({ ok: true, units: 3, creditsEarned: 30 });
+    expect(sim.getSnapshot().credits).toBe(creditsBefore + 30);
+  });
+
+  it('restores tow hull from the derived hull maximum', () => {
+    const config = dockedConfig();
+    const home = homeSector(config);
+    home.spawn = { x: 400, y: 600 };
+    home.station = { ...home.station, x: 1600, y: 600 };
+    home.asteroids.slots = [];
+    home.hazards = {
+      driftingRocks: [],
+      debrisFields: [
+        { id: 'test-debris', x: 400, y: 600, radius: 100, damagePerSecond: 1000 },
+      ],
+      ionStorms: [],
+    };
+    const sim = fundedSim(config);
+    expect(sim.buySkillNode('hull-plating')).toEqual({ ok: true });
+    expect(sim.buySkillNode('hull-plating')).toEqual({ ok: true });
+    expect(sim.buySkillNode('ablative-layer')).toEqual({ ok: true });
+    expect(sim.getSnapshot().hull).toEqual({ value: 100, max: 180 });
+
+    for (let i = 0; i < 30; i += 1) {
+      if (sim.getSnapshot().towCount > 0) break;
+      sim.tick(input(), DT);
+    }
+    const snapshot = sim.getSnapshot();
+    expect(snapshot.towCount).toBe(1);
+    expect(snapshot.hull.max).toBe(180);
+    expect(snapshot.hull.value).toBe(45);
+    expect(snapshot.docked).toBe(true);
+  });
+
   it('compounds multipliers per rank and clamps ranks at the node max', () => {
     const config = createDefaultConfig();
     const single = deriveSkillStats(config, { 'market-contacts': 1 });
