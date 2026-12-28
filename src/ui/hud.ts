@@ -15,8 +15,8 @@ import {
   pointInCircle,
 } from '../simulation/hazards';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock';
+export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · M log';
+export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · Y log';
 export const DOCK_KEYBOARD_HINT = 'Arrows select · Enter confirm · E/Esc undock';
 export const DOCK_GAMEPAD_HINT = 'D-pad select · A confirm · B undock';
 

@@ -305,3 +305,265 @@ button:focus {
 .dock-panel > button:last-child {
   margin-top: 20px;
 }
+
+.story-root {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.story-objective {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  max-width: min(330px, 40vw);
+  padding: 10px 12px;
+  border: 1px solid rgba(159, 180, 216, 0.28);
+  background: rgba(8, 11, 19, 0.72);
+  color: #dbe7ff;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+.story-chapter-line {
+  color: #e7c77d;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.story-mission-title {
+  margin: 2px 0 6px;
+  color: #ffffff;
+  font-size: 14px;
+  letter-spacing: 0.05em;
+}
+
+.story-objective-line {
+  color: #b8c8e6;
+}
+
+.story-objective-line.done {
+  color: #7ef9ff;
+}
+
+.story-reward-line {
+  margin-top: 6px;
+  color: #e7c77d;
+  font-size: 11px;
+}
+
+.story-side-line {
+  margin-top: 4px;
+  color: #9fb4d8;
+  font-size: 11px;
+}
+
+.story-message {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  width: min(680px, calc(100vw - 40px));
+  padding: 14px 16px;
+  border: 1px solid rgba(126, 249, 255, 0.45);
+  background: rgba(7, 10, 18, 0.94);
+  box-shadow: 0 0 30px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  z-index: 20;
+}
+
+.story-message.dialogue {
+  border-color: rgba(231, 199, 125, 0.65);
+}
+
+.story-portrait {
+  width: 84px;
+  height: 84px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  border: 1px solid rgba(159, 180, 216, 0.35);
+  background: rgba(15, 21, 35, 0.9);
+}
+
+.story-message-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-speaker {
+  margin-bottom: 4px;
+  color: #e7c77d;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.story-text {
+  color: #eaf1ff;
+  line-height: 1.5;
+}
+
+.story-message-progress {
+  margin-top: 10px;
+  height: 3px;
+  background: rgba(159, 180, 216, 0.2);
+}
+
+.story-message-progress-fill {
+  height: 100%;
+  background: #7ef9ff;
+  transition: width 0.1s linear;
+}
+
+.story-continue {
+  margin-top: 10px;
+}
+
+.story-log-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 5, 10, 0.78);
+  pointer-events: auto;
+  z-index: 30;
+}
+
+.story-log-panel {
+  width: min(640px, calc(100vw - 40px));
+  max-height: calc(100vh - 60px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(231, 199, 125, 0.55);
+  background: rgba(10, 14, 24, 0.97);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+}
+
+.story-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px 8px;
+}
+
+.story-log-header h2 {
+  margin: 0;
+  color: #e7c77d;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.story-log-body {
+  overflow: auto;
+  padding: 4px 18px 12px;
+}
+
+.story-log-chapter {
+  border-top: 1px solid rgba(159, 180, 216, 0.18);
+  padding: 8px 0;
+}
+
+.story-log-chapter h3 {
+  margin: 0 0 6px;
+  color: #9fb4d8;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.story-log-mission {
+  padding: 4px 0;
+  color: #7e8ba4;
+}
+
+.story-log-mission.completed {
+  color: #7ef9ff;
+}
+
+.story-log-mission.active {
+  color: #ffffff;
+}
+
+.story-log-mission-title {
+  font-size: 13px;
+}
+
+.story-log-objectives {
+  margin: 2px 0 0 14px;
+  color: #8fa2c4;
+  font-size: 11px;
+}
+
+.story-log-objective.done {
+  color: #7ef9ff;
+}
+
+.story-log-gates {
+  margin-top: 6px;
+  color: #e7c77d;
+  font-size: 11px;
+}
+
+.story-log-order {
+  padding: 4px 0;
+}
+
+.story-log-order-title {
+  color: #eaf1ff;
+}
+
+.story-log-order-desc,
+.story-log-order-status {
+  color: #8fa2c4;
+  font-size: 11px;
+}
+
+.story-log-hint {
+  padding: 8px 18px 12px;
+  border-top: 1px solid rgba(159, 180, 216, 0.18);
+  color: #7e8ba4;
+  font-size: 11px;
+}
+
+.story-empty {
+  color: #7e8ba4;
+}
+
+.order-board-subtitle {
+  margin: 10px 0 4px;
+  color: #e7c77d;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.order-board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.order-title {
+  color: #eaf1ff;
+}
+
+.order-desc,
+.order-reward {
+  color: #8fa2c4;
+  font-size: 11px;
+}

@@ -336,6 +336,39 @@ describe('pricing and selling ore types and crafted goods', () => {
     expect(snapshot.credits).toBe(4 + 74);
   });
 
+  it('selling crafted goods advances story delivery objectives', () => {
+    const config = refineryConfig({ credits: 0 });
+    const sim = new Simulation(config);
+    sim.startStory();
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 790, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 400; i += 1) {
+      if (sim.getSnapshot().cargo.used >= 6) break;
+      sim.tick(mining, DT);
+    }
+    expect(sim.getSnapshot().story?.activeMission?.id).toBe('m02');
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.sellAll()).toEqual({ ok: true, units: 6, creditsEarned: 30 });
+    expect(sim.getSnapshot().story?.activeMission?.id).toBe('m03');
+
+    sim.tick(input({ interactPressed: true }), DT);
+    for (let i = 0; i < 400; i += 1) {
+      if (sim.getSnapshot().cargo.used >= 4) break;
+      sim.tick(mining, DT);
+    }
+    expect(sim.getSnapshot().cargo.units['ore']).toBe(4);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    expect(sim.getSnapshot().story?.activeMission?.id).toBe('m03');
+    expect(sim.sellAll()).toEqual({ ok: true, units: 2, creditsEarned: 36 });
+    expect(sim.getSnapshot().story?.activeMission?.id).toBe('m04');
+    expect(sim.getSnapshot().story?.completedMissionIds).toContain('m03');
+  });
+
   it('sells a different ore type at its own price per unit', () => {
     const config = refineryConfig({
       credits: 0,

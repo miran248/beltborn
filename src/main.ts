@@ -3,6 +3,7 @@ import { defaultConfig } from './config';
 import { Simulation } from './simulation/simulation';
 import { GameRenderer } from './render/gameRenderer';
 import { Hud } from './ui/hud';
+import { StoryUi } from './ui/storyUi';
 import { InputController } from './input/inputController';
 
 const canvas = document.getElementById('game');
@@ -28,6 +29,18 @@ const hud = new Hud(config, {
   },
   onRepair: () => {
     sim.repairHull();
+  },
+});
+sim.startStory();
+const storyUi = new StoryUi({
+  onAdvanceDialogue: () => {
+    sim.advanceStoryDialogue();
+  },
+  onAcceptSideOrder: (id) => {
+    sim.acceptSideOrder(id);
+  },
+  onAcceptGeneratedOrder: (id) => {
+    sim.acceptGeneratedOrder(id);
   },
 });
 const input = new InputController(config, canvas);
@@ -67,6 +80,7 @@ function frame(now: number): void {
   input.setDocked(snapshot.docked);
   renderer.render(snapshot);
   hud.update(snapshot);
+  storyUi.update(snapshot);
   hud.updateStationLabel(
     renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
   );

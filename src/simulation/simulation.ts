@@ -13,6 +13,14 @@ import {
   restoredHull,
   type RepairFailure,
 } from './hazards';
+import {
+  StoryState,
+  type StoryEvent,
+  type StoryRestoreResult,
+  type StorySaveData,
+  type StorySnapshot,
+  type StoryUpdate,
+} from './story';
 
 export interface TickInput {
   thrust: Vec2;
@@ -130,6 +138,7 @@ export interface SimSnapshot {
   hazards: HazardsSnapshot;
   towCount: number;
   lastTowCargoLost: Readonly<Record<string, number>>;
+  story: StorySnapshot | null;
 }
 
 export type PurchaseFailure =
@@ -149,6 +158,10 @@ export type RefineResult = { ok: true } | { ok: false; reason: RefineFailure };
 export type RepairResult =
   | { ok: true; repaired: number; cost: number }
   | { ok: false; reason: RepairFailure };
+
+export type OrderResult =
+  | { ok: true }
+  | { ok: false; reason: 'not-started' | 'not-docked' | 'unavailable' };
 
 interface MutableAsteroid extends AsteroidSnapshot {}
 
@@ -198,6 +211,7 @@ export class Simulation {
   private activeDevice: DeviceKind = 'keyboard';
   private miningProgress = 0;
   private miningTargetId: number | null = null;
+  private story: StoryState | null = null;
 
   constructor(config: GameConfig) {
     this.config = config;
@@ -261,12 +275,18 @@ export class Simulation {
   tick(input: TickInput, dt: number): void {
     this.activeDevice = input.activeDevice;
 
+    let interactConsumed = false;
+    if (this.story?.hasBlockingDialogue() && input.interactPressed) {
+      this.advanceStoryDialogue();
+      interactConsumed = true;
+    }
+
     if (this.docked) {
       this.ship.vx = 0;
       this.ship.vy = 0;
       this.clearBeam();
       this.resetMiningProgress();
-      if (input.interactPressed || input.cancelPressed) {
+      if ((input.interactPressed && !interactConsumed) || input.cancelPressed) {
         this.docked = false;
       }
       return;
@@ -274,6 +294,7 @@ export class Simulation {
 
     this.updateAim(input);
     this.time += dt;
+    this.story?.tick(dt);
     this.updateAsteroidTimers(dt);
     this.updateRocks(dt);
     this.integrateShip(input.thrust, dt);
@@ -287,7 +308,7 @@ export class Simulation {
       return;
     }
 
-    if (input.interactPressed && this.isInDockRange()) {
+    if (input.interactPressed && !interactConsumed && this.isInDockRange()) {
       this.dock();
       return;
     }
@@ -313,6 +334,13 @@ export class Simulation {
       this.cargo[line.itemId] = 0;
     }
     this.credits += sale.creditsEarned;
+    for (const line of sale.lines) {
+      this.recordStoryEvent({
+        type: 'deliver',
+        itemId: this.storyItemIdFor(line.itemId),
+        units: line.count,
+      });
+    }
     return { ok: true, units: sale.units, creditsEarned: sale.creditsEarned };
   }
 
@@ -378,6 +406,64 @@ export class Simulation {
     return { ok: true };
   }
 
+  startStory(): void {
+    this.story = new StoryState(this.config.story);
+  }
+
+  getStorySave(): StorySaveData | null {
+    return this.story ? this.story.serialize() : null;
+  }
+
+  restoreStory(raw: unknown): StoryRestoreResult {
+    const result = StoryState.fromSave(this.config.story, raw);
+    if (!result.ok) return result;
+    this.story = result.state;
+    return result;
+  }
+
+  recordStoryEvent(event: StoryEvent): StoryUpdate | null {
+    if (!this.story) return null;
+    const update = this.story.record(event);
+    this.applyStoryUpdate(update);
+    return update;
+  }
+
+  reportTravel(sectorId: string): StoryUpdate | null {
+    return this.recordStoryEvent({ type: 'travel', sectorId });
+  }
+
+  reportScan(targetId: string): StoryUpdate | null {
+    return this.recordStoryEvent({ type: 'scan', targetId });
+  }
+
+  reportDelivery(itemId: string, units: number): StoryUpdate | null {
+    if (units <= 0) return null;
+    return this.recordStoryEvent({ type: 'deliver', itemId, units });
+  }
+
+  advanceStoryDialogue(): boolean {
+    if (!this.story || !this.story.hasBlockingDialogue()) return false;
+    const update = this.story.advanceMessage();
+    this.applyStoryUpdate(update);
+    return true;
+  }
+
+  acceptSideOrder(id: string): OrderResult {
+    if (!this.story) return { ok: false, reason: 'not-started' };
+    if (!this.docked) return { ok: false, reason: 'not-docked' };
+    if (!this.story.acceptSideOrder(id)) return { ok: false, reason: 'unavailable' };
+    return { ok: true };
+  }
+
+  acceptGeneratedOrder(id: string): OrderResult {
+    if (!this.story) return { ok: false, reason: 'not-started' };
+    if (!this.docked) return { ok: false, reason: 'not-docked' };
+    if (!this.story.acceptGeneratedOrder(id)) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    return { ok: true };
+  }
+
   undock(): void {
     if (!this.docked) return;
     this.docked = false;
@@ -436,7 +522,19 @@ export class Simulation {
       },
       towCount: this.towCount,
       lastTowCargoLost: { ...this.lastTowCargoLost },
+      story: this.story ? this.story.getSnapshot() : null,
     };
+  }
+
+  private applyStoryUpdate(update: StoryUpdate): void {
+    for (const reward of update.rewards) {
+      this.credits += reward.credits;
+    }
+  }
+
+  private storyItemIdFor(itemId: string): string {
+    const good = this.config.goods.find((candidate) => candidate.id === itemId);
+    return good?.storyItemId ?? itemId;
   }
 
   private updateAim(input: TickInput): void {
@@ -673,6 +771,7 @@ export class Simulation {
     for (const rock of this.rocks) {
       rock.touchingShip = false;
     }
+    this.recordStoryEvent({ type: 'dock', stationId: this.config.station.id });
   }
 
   private isInDockRange(): boolean {
@@ -690,6 +789,7 @@ export class Simulation {
     this.ship.vy = 0;
     this.clearBeam();
     this.resetMiningProgress();
+    this.recordStoryEvent({ type: 'dock', stationId: this.config.station.id });
   }
 
   private updateMining(mine: boolean, dt: number): void {
@@ -753,6 +853,11 @@ export class Simulation {
     target.integrity -= extract;
     this.cargo[target.oreTypeId] = (this.cargo[target.oreTypeId] ?? 0) + extract;
     target.flashTimer = this.config.mining.flashDuration;
+    this.recordStoryEvent({
+      type: 'mine',
+      oreTypeId: target.oreTypeId,
+      units: extract,
+    });
 
     if (target.integrity <= 0) {
       target.integrity = 0;

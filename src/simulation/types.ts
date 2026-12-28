@@ -1,3 +1,5 @@
+import type { StoryConfig } from './story';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -20,6 +22,8 @@ export interface CommodityDef {
   id: string;
   name: string;
   pricePerUnit: number;
+  /** Optional story/mission item id when the story vocabulary names it differently. */
+  storyItemId?: string;
 }
 
 export type RecipeIngredient =
@@ -157,4 +161,5 @@ export interface GameConfig {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
   };
+  story: StoryConfig;
 }
