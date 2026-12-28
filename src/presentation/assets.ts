@@ -124,6 +124,3 @@ export function modelAssetPath(key: string): string | null {
   return null;
 }
 
-export function portraitAssetFor(id: CharacterId): PortraitAsset | null {
-  return PORTRAIT_ASSETS.find((portrait) => portrait.id === id) ?? null;
-}

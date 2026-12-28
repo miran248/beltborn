@@ -3,9 +3,11 @@ import { defaultConfig } from './config';
 import { Simulation } from './simulation/simulation';
 import { GameRenderer } from './render/gameRenderer';
 import { Hud } from './ui/hud';
+import { StoryUi } from './ui/storyUi';
 import { InputController } from './input/inputController';
 import { AudioEngine } from './audio/audioEngine';
 import { mountAudioSettingsView } from './ui/audioSettings';
+import { musicTrackForChapter } from './audio/audioRules';
 import { derivePresentationFrame } from './presentation/cues';
 import type { SimSnapshot } from './simulation/simulation';
 
@@ -18,10 +20,6 @@ const config = defaultConfig;
 const sim = new Simulation(config);
 const renderer = new GameRenderer(canvas, config);
 const audio = new AudioEngine(config);
-// The base slice has no title screen yet; the app shell can switch this to the
-// title theme or the chapter track from `musicTrackForChapter(chapter)`.
-audio.setMusic('chapter-1');
-
 const hud = new Hud(config, {
   onSellAll: () => {
     audio.playSfx('ui-click');
@@ -36,7 +34,18 @@ const hud = new Hud(config, {
   },
 });
 mountAudioSettingsView(document.getElementById('hud') ?? document.body, audio);
-
+sim.startStory();
+const storyUi = new StoryUi({
+  onAdvanceDialogue: () => {
+    sim.advanceStoryDialogue();
+  },
+  onAcceptSideOrder: (id) => {
+    sim.acceptSideOrder(id);
+  },
+  onAcceptGeneratedOrder: (id) => {
+    sim.acceptGeneratedOrder(id);
+  },
+});
 const input = new InputController(config, canvas);
 const screenToWorld = (clientX: number, clientY: number) =>
   renderer.screenToWorld(clientX, clientY);
@@ -49,15 +58,15 @@ const frameOptions = {
 let lastTime = performance.now();
 let accumulator = 0;
 let previousSnapshot: SimSnapshot | null = null;
-let triedGamepadUnlock = false;
+let nextGamepadUnlockAttempt = 0;
 
 function frame(now: number): void {
   const elapsed = Math.min(Math.max(0, (now - lastTime) / 1000), 0.25);
   lastTime = now;
 
   const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
-  if (!audio.unlocked && sampled.activeDevice === 'gamepad' && !triedGamepadUnlock) {
-    triedGamepadUnlock = true;
+  if (!audio.unlocked && sampled.activeDevice === 'gamepad' && now >= nextGamepadUnlockAttempt) {
+    nextGamepadUnlockAttempt = now + 1000;
     void audio.unlock();
   }
   accumulator += elapsed;
@@ -81,7 +90,9 @@ function frame(now: number): void {
 
   renderer.render(snapshot, presentationFrame);
   audio.applyFrame(presentationFrame);
+  audio.setMusic(musicTrackForChapter(snapshot.chapter));
   hud.update(snapshot);
+  storyUi.update(snapshot);
   hud.updateStationLabel(
     renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
   );

@@ -1,5 +1,5 @@
 import type { GameConfig } from '../simulation/types';
-import type { FrameLoops, PresentationFrame } from '../presentation/cues';
+import type { PresentationFrame } from '../presentation/cues';
 import {
   assetUrl,
   MUSIC_ASSETS,
@@ -67,8 +67,10 @@ export class AudioEngine {
   private readonly pendingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private readonly loops: Record<LoopName, LoopVoice>;
   private musicSource: { source: AudioBufferSourceNode; gain: GainNode; track: MusicTrack } | null = null;
+  private musicStarting: MusicTrack | null = null;
   private desiredMusic: MusicTrack | null = null;
   private readonly cleanup: Array<() => void> = [];
+  private inputListeners: Array<() => void> = [];
 
   constructor(
     private readonly config: GameConfig,
@@ -103,8 +105,9 @@ export class AudioEngine {
     this.installFirstInputUnlock();
   }
 
+  /** True once user input has unlocked the gate and the context is running. */
   get unlocked(): boolean {
-    return canStartAudio(this.gate);
+    return canStartAudio(this.gate) && this.context !== null && this.context.state === 'running';
   }
 
   getSettings(): AudioSettings {
@@ -118,7 +121,7 @@ export class AudioEngine {
     return this.getSettings();
   }
 
-  /** Called from the first user input; safe to call repeatedly. */
+  /** Called from every user input; safe and idempotent once audio is running. */
   async unlock(): Promise<void> {
     if (!canStartAudio(this.gate)) {
       this.gate = unlockAudioGate(this.gate);
@@ -142,8 +145,9 @@ export class AudioEngine {
         // The browser may still refuse until a later gesture; retry on next call.
       }
     }
-    if (this.desiredMusic) {
-      void this.startMusic(this.desiredMusic);
+    if (this.context.state === 'running') {
+      this.removeFirstInputListeners();
+      this.ensureDesiredMusic();
     }
     this.applyLoopTargets();
   }
@@ -151,8 +155,7 @@ export class AudioEngine {
   setMusic(track: MusicTrack): void {
     if (this.desiredMusic === track) return;
     this.desiredMusic = track;
-    if (!this.unlocked || !this.context) return;
-    void this.startMusic(track);
+    this.ensureDesiredMusic();
   }
 
   playSfx(name: SfxName): void {
@@ -178,11 +181,6 @@ export class AudioEngine {
     }
     this.setLoopDesired('mining-beam-loop', frame.loops.miningBeam ? this.config.presentation.audio.beamLoopGain : 0);
     this.setLoopDesired('thrust-hum', frame.loops.thrust * this.config.presentation.audio.thrustLoopGain);
-  }
-
-  setLoops(loops: FrameLoops): void {
-    this.setLoopDesired('mining-beam-loop', loops.miningBeam ? this.config.presentation.audio.beamLoopGain : 0);
-    this.setLoopDesired('thrust-hum', loops.thrust * this.config.presentation.audio.thrustLoopGain);
   }
 
   dispose(): void {
@@ -235,10 +233,17 @@ export class AudioEngine {
     };
     for (const type of ['pointerdown', 'keydown', 'mousedown', 'touchstart']) {
       this.target.addEventListener(type, onFirstInput, { capture: true, passive: true });
-      this.cleanup.push(() =>
-        this.target?.removeEventListener(type, onFirstInput, { capture: true }),
-      );
+      const remove = (): void => {
+        this.target?.removeEventListener(type, onFirstInput, { capture: true });
+      };
+      this.inputListeners.push(remove);
+      this.cleanup.push(remove);
     }
+  }
+
+  private removeFirstInputListeners(): void {
+    for (const remove of this.inputListeners) remove();
+    this.inputListeners = [];
   }
 
   private buildGraph(context: AudioContext): void {
@@ -354,12 +359,26 @@ export class AudioEngine {
     voice.gain.gain.setTargetAtTime(voice.desired, now, fade);
   }
 
+  private ensureDesiredMusic(): void {
+    if (!this.context || !this.unlocked || !this.desiredMusic) return;
+    if (this.musicStarting !== null) return;
+    if (this.musicSource?.track === this.desiredMusic) return;
+    void this.startMusic(this.desiredMusic);
+  }
+
   private async startMusic(track: MusicTrack): Promise<void> {
     const context = this.context;
     const musicBus = this.musicBus;
     if (!context || !musicBus) return;
+    if (this.musicSource?.track === track || this.musicStarting !== null) return;
+    this.musicStarting = track;
     const buffer = await this.loadBuffer(MUSIC_ASSETS[track]);
-    if (!buffer || this.desiredMusic !== track) return;
+    this.musicStarting = null;
+    if (!buffer || this.desiredMusic !== track) {
+      this.ensureDesiredMusic();
+      return;
+    }
+    if (this.musicSource?.track === track) return;
 
     const fade = Math.max(0.05, this.config.presentation.audio.musicFadeSeconds);
     this.stopMusic(fade);

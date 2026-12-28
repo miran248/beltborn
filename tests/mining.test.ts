@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation } from '../src/simulation/simulation';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
 function miningConfig(capacity = 20) {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1600, y: 600 };
-  config.ship.spawn = { x: 820, y: 600 };
-  config.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1600, y: 600 };
+  sector.spawn = { x: 820, y: 600 };
+  sector.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
   config.cargo.capacity = capacity;
   return config;
 }
@@ -64,7 +65,7 @@ describe('mining, cargo and asteroid respawn', () => {
     expect(snapshot.beam.targetId).toBeNull();
 
     const outOfRange = miningConfig();
-    outOfRange.ship.spawn = { x: 420, y: 600 };
+    homeSector(outOfRange).spawn = { x: 420, y: 600 };
     const farSim = new Simulation(outOfRange);
     const aimBack = input({ ...aimAtAsteroid, mine: true });
     for (let i = 0; i < 120; i += 1) farSim.tick(aimBack, DT);

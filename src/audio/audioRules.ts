@@ -1,5 +1,5 @@
 import type { PresentationCue } from '../presentation/cues';
-import type { LoopName, MusicTrack, SfxName } from '../presentation/assets';
+import type { MusicTrack, SfxName } from '../presentation/assets';
 
 /**
  * Pure audio rules: settings clamping, persistence parsing, mixing gains,
@@ -140,6 +140,12 @@ export function sfxForCue(cue: PresentationCue): SfxName | null {
       return 'ui-click';
     case 'asteroid-destroyed':
       return 'debris';
+    case 'gate-travel':
+      return 'gate-whoosh';
+    case 'mission-complete':
+      return 'mission-complete';
+    case 'transmission-ping':
+      return 'transmission-ping';
     default:
       return null;
   }
@@ -157,4 +163,3 @@ export function sfxForCues(cues: readonly PresentationCue[]): SfxName[] {
   return result;
 }
 
-export const LOOP_NAMES: readonly LoopName[] = ['mining-beam-loop', 'thrust-hum'];

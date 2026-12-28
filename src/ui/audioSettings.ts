@@ -8,11 +8,6 @@ import type { AudioSettings } from '../audio/audioRules';
 
 export interface AudioSettingsView {
   element: HTMLElement;
-  open(): void;
-  close(): void;
-  toggle(): void;
-  refresh(): void;
-  dispose(): void;
 }
 
 const SLIDERS: Array<{ kind: keyof AudioSettings; label: string }> = [
@@ -94,14 +89,7 @@ export function createAudioSettingsView(audio: AudioEngine): AudioSettingsView {
 
   root.append(toggle, panel);
   refresh();
-  return {
-    element: root,
-    open: () => setOpen(true),
-    close: () => setOpen(false),
-    toggle: () => setOpen(panel.classList.contains('hidden')),
-    refresh,
-    dispose: () => root.remove(),
-  };
+  return { element: root };
 }
 
 export function mountAudioSettingsView(

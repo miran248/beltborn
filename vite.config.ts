@@ -5,6 +5,6 @@ export default defineConfig({
   // are served at the site root (/models/..., /audio/..., /portraits/...).
   publicDir: 'assets',
   build: {
-    chunkSizeWarningLimit: 700,
+    chunkSizeWarningLimit: 800,
   },
 });

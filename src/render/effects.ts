@@ -14,6 +14,12 @@ export interface EffectsStyle {
   beamGlow: string;
   reticle: string;
   ink: string;
+  colors: {
+    sparks: readonly string[];
+    pickup: readonly string[];
+    debris: readonly string[];
+    thrust: readonly string[];
+  };
 }
 
 interface Particle {
@@ -48,9 +54,6 @@ interface SpawnOptions {
 }
 
 const MAX_PARTICLES = 180;
-const ROCK_COLORS = ['#d98a62', '#f2a23a', '#f7e2b4', '#2fb6a8', '#ff7a59'];
-const SPARK_COLORS = ['#7df9ff', '#cfe6ff', '#ffd166'];
-const PICKUP_COLORS = ['#ffd166', '#f7e2b4', '#7df9ff'];
 
 export class EffectsSystem {
   private readonly particles: Particle[] = [];
@@ -209,7 +212,7 @@ export class EffectsSystem {
         case 'ore-collected':
           this.spawnBurst(cue.x, cue.y, {
             count: 6,
-            colors: PICKUP_COLORS,
+            colors: this.style.colors.pickup,
             speedMin: 18,
             speedMax: 55,
             sizeMin: 1.1,
@@ -224,7 +227,7 @@ export class EffectsSystem {
         case 'asteroid-destroyed':
           this.spawnBurst(cue.x, cue.y, {
             count: 16,
-            colors: ROCK_COLORS,
+            colors: this.style.colors.debris,
             speedMin: 40,
             speedMax: 150,
             sizeMin: 1.6,
@@ -239,7 +242,7 @@ export class EffectsSystem {
         case 'cargo-sold':
           this.spawnBurst(snapshot.station.x, snapshot.station.y, {
             count: 10,
-            colors: ['#ffd166', '#f7e2b4'],
+            colors: this.style.colors.pickup,
             speedMin: 30,
             speedMax: 90,
             sizeMin: 1.4,
@@ -254,7 +257,7 @@ export class EffectsSystem {
         case 'upgrade-bought':
           this.spawnBurst(snapshot.ship.x, snapshot.ship.y, {
             count: 12,
-            colors: ['#7df9ff', '#2fb6a8', '#f7e2b4'],
+            colors: this.style.colors.sparks,
             speedMin: 30,
             speedMax: 80,
             sizeMin: 1.2,
@@ -266,6 +269,23 @@ export class EffectsSystem {
             z: 6,
           });
           break;
+        case 'mission-complete':
+        case 'gate-travel':
+          this.spawnBurst(snapshot.ship.x, snapshot.ship.y, {
+            count: cue.kind === 'mission-complete' ? 16 : 10,
+            colors: this.style.colors.pickup,
+            speedMin: 30,
+            speedMax: 95,
+            sizeMin: 1.3,
+            sizeMax: 2.6,
+            lifeMin: 0.4,
+            lifeMax: 0.85,
+            gravity: 25,
+            upBias: 0.7,
+            z: 6,
+          });
+          break;
+        case 'transmission-ping':
         case 'docked':
         case 'undocked':
           break;
@@ -312,7 +332,7 @@ export class EffectsSystem {
       this.sparkTimer -= 0.05;
       this.spawnBurst(beam.endX, beam.endY, {
         count: 2,
-        colors: SPARK_COLORS,
+        colors: this.style.colors.sparks,
         speedMin: 30,
         speedMax: 110,
         sizeMin: 0.9,
@@ -361,7 +381,7 @@ export class EffectsSystem {
           const offsetY = Math.sin(yaw) * 12 * side;
           this.spawnBurst(snapshot.ship.x + offsetX, snapshot.ship.y + offsetY, {
             count: 1,
-            colors: ['#cfe6ff', '#9fd8ff', '#f7e2b4'],
+            colors: this.style.colors.thrust,
             speedMin: 35,
             speedMax: 70,
             sizeMin: 1.2,
@@ -409,7 +429,7 @@ export class EffectsSystem {
       particle.life = particle.maxLife;
       particle.gravity = options.gravity;
       particle.drag = options.drag ?? 1.6;
-      const colorHex = options.colors[Math.floor(Math.random() * options.colors.length)] ?? '#ffffff';
+      const colorHex = options.colors[Math.floor(Math.random() * options.colors.length)] ?? this.style.beamCore;
       particle.color.set(colorHex);
     }
   }

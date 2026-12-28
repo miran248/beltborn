@@ -25,27 +25,10 @@ export interface ModelInstance {
   size: THREE.Vector3;
 }
 
-export interface ModelLibraryListener {
-  (key: ModelKey, template: THREE.Object3D): void;
-}
-
-const ALL_MODEL_KEYS = Object.keys(MODEL_ASSETS) as ModelKey[];
-
 export class ModelLibrary {
   private readonly loader = new GLTFLoader();
   private readonly templates = new Map<ModelKey, THREE.Object3D>();
   private readonly pending = new Map<ModelKey, Promise<THREE.Object3D | null>>();
-  private readonly failed = new Set<ModelKey>();
-
-  constructor(private readonly listener?: ModelLibraryListener) {}
-
-  getTemplate(key: ModelKey): THREE.Object3D | null {
-    return this.templates.get(key) ?? null;
-  }
-
-  hasFailed(key: ModelKey): boolean {
-    return this.failed.has(key);
-  }
 
   load(key: ModelKey): Promise<THREE.Object3D | null> {
     const existing = this.templates.get(key);
@@ -59,27 +42,15 @@ export class ModelLibrary {
         const template = gltf.scene;
         this.templates.set(key, template);
         this.pending.delete(key);
-        this.listener?.(key, template);
         return template;
       })
       .catch((error: unknown) => {
-        this.failed.add(key);
         this.pending.delete(key);
         console.warn(`beltborn: could not load model ${path}`, error);
         return null;
       });
     this.pending.set(key, promise);
     return promise;
-  }
-
-  preload(keys: readonly ModelKey[]): void {
-    for (const key of keys) {
-      void this.load(key);
-    }
-  }
-
-  preloadAll(): void {
-    this.preload(ALL_MODEL_KEYS);
   }
 }
 
@@ -238,7 +209,12 @@ export function createFallbackStation(style: FallbackStyle): ModelInstance {
   return { group, bindings, scale: 1, size: new THREE.Vector3(127, 94, 45) };
 }
 
-export function createFallbackAsteroid(radius: number, seed: number, style: FallbackStyle): ModelInstance {
+export function createFallbackAsteroid(
+  radius: number,
+  seed: number,
+  style: FallbackStyle,
+  color: THREE.ColorRepresentation = 0xd98a62,
+): ModelInstance {
   const geometry = new THREE.IcosahedronGeometry(radius, 0);
   const position = geometry.getAttribute('position');
   if (position) {
@@ -254,7 +230,7 @@ export function createFallbackAsteroid(radius: number, seed: number, style: Fall
   geometry.computeVertexNormals();
 
   const group = new THREE.Group();
-  const mesh = meshFromGeometry(geometry, 0xd98a62, [0, 0, radius * 0.55]);
+  const mesh = meshFromGeometry(geometry, color, [0, 0, radius * 0.55]);
   group.add(mesh);
   const { bindings } = toonifyObject(group, {
     gradientMap: style.gradientMap,

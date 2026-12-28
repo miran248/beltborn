@@ -1,4 +1,5 @@
 import type { SimSnapshot } from '../simulation/simulation';
+import type { StoryMessageSnapshot } from '../simulation/story';
 
 /**
  * Pure presentation cues derived from two consecutive read-only simulation
@@ -13,7 +14,10 @@ export type PresentationCue =
   | { kind: 'docked' }
   | { kind: 'undocked' }
   | { kind: 'upgrade-bought'; id: string }
-  | { kind: 'asteroid-destroyed'; id: number; x: number; y: number };
+  | { kind: 'asteroid-destroyed'; id: number; x: number; y: number }
+  | { kind: 'gate-travel'; sectorName: string }
+  | { kind: 'mission-complete'; missionId: string }
+  | { kind: 'transmission-ping'; speaker: string };
 
 export interface FrameLoops {
   miningBeam: boolean;
@@ -32,11 +36,6 @@ export interface FrameOptions {
   /** Speed at which the thrust hum reaches full gain. */
   fullThrustSpeed: number;
 }
-
-const DEFAULT_OPTIONS: FrameOptions = {
-  minThrustSpeed: 12,
-  fullThrustSpeed: 168,
-};
 
 function shipSpeed(snapshot: SimSnapshot): number {
   return Math.hypot(snapshot.ship.vx, snapshot.ship.vy);
@@ -59,21 +58,29 @@ function loopState(snapshot: SimSnapshot, options: FrameOptions): FrameLoops {
   };
 }
 
+function messageKey(message: StoryMessageSnapshot): string {
+  return `${message.kind}:${message.speaker}:${message.text}`;
+}
+
 export function derivePresentationFrame(
   previous: SimSnapshot | null,
   next: SimSnapshot,
-  options: Partial<FrameOptions> = {},
+  options: FrameOptions,
 ): PresentationFrame {
-  const resolved: FrameOptions = {
-    minThrustSpeed: options.minThrustSpeed ?? DEFAULT_OPTIONS.minThrustSpeed,
-    fullThrustSpeed: options.fullThrustSpeed ?? DEFAULT_OPTIONS.fullThrustSpeed,
-  };
   const cues: PresentationCue[] = [];
 
   // The very first snapshot only establishes loop state; it must not fire
   // one-shot cues (for example a restored autosave with cargo or docked state).
   if (!previous) {
-    return { cues, loops: loopState(next, resolved) };
+    return { cues, loops: loopState(next, options) };
+  }
+
+  // Travelling through a gate rebuilds the sector; only the travel cue fires.
+  if (previous.sector.id !== next.sector.id) {
+    return {
+      cues: [{ kind: 'gate-travel', sectorName: next.sector.name }],
+      loops: loopState(next, options),
+    };
   }
 
   const cargoDelta = next.cargo.used - previous.cargo.used;
@@ -114,5 +121,25 @@ export function derivePresentationFrame(
     }
   }
 
-  return { cues, loops: loopState(next, resolved) };
+  const previousStory = previous.story;
+  const nextStory = next.story;
+  if (nextStory) {
+    const completedBefore = new Set(previousStory?.completedMissionIds ?? []);
+    for (const missionId of nextStory.completedMissionIds) {
+      if (!completedBefore.has(missionId)) {
+        cues.push({ kind: 'mission-complete', missionId });
+      }
+    }
+    const previousMessage = previousStory?.activeMessage ?? null;
+    const nextMessage = nextStory.activeMessage;
+    if (
+      nextMessage &&
+      nextMessage.kind === 'transmission' &&
+      (previousMessage === null || messageKey(previousMessage) !== messageKey(nextMessage))
+    ) {
+      cues.push({ kind: 'transmission-ping', speaker: nextMessage.speaker });
+    }
+  }
+
+  return { cues, loops: loopState(next, options) };
 }

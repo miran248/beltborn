@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation } from '../src/simulation/simulation';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
 function economyConfig() {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 950, y: 600 };
-  config.asteroids.slots = [
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 950, y: 600 };
+  sector.asteroids.slots = [
     { id: 0, x: 790, y: 636, radius: 22 },
     { id: 1, x: 790, y: 564, radius: 22 },
     { id: 2, x: 765, y: 600, radius: 16 },

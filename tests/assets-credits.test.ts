@@ -12,7 +12,6 @@ import {
   SFX_NAMES,
   assetUrl,
   modelAssetPath,
-  portraitAssetFor,
 } from '../src/presentation/assets';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -131,12 +130,14 @@ describe('assets and CREDITS.md', () => {
   it('ships portraits for Nine, Marrow and Vess', () => {
     const ids = PORTRAIT_ASSETS.map((portrait) => portrait.id).sort();
     expect(ids).toEqual(['marrow', 'nine', 'vess']);
+    const config = createDefaultConfig();
     for (const portrait of PORTRAIT_ASSETS) {
       expect(portrait.name.length).toBeGreaterThan(1);
       expect(statSync(join(ASSETS_DIR, portrait.path)).size).toBeGreaterThan(1000);
-      expect(portraitAssetFor(portrait.id)?.path).toBe(portrait.path);
+      const speaker = config.story.speakers.find((candidate) => candidate.id === portrait.id);
+      expect(speaker?.portrait, portrait.id).toBe(assetUrl(portrait.path));
+      expect(speaker?.name, portrait.id).toBe(portrait.name);
     }
-    expect(portraitAssetFor('nine')?.name).toBe('Nine');
   });
 
   it('keeps every config model key pointing at a credited manifest entry', () => {
@@ -152,6 +153,11 @@ describe('assets and CREDITS.md', () => {
       const path = modelAssetPath(prop.model);
       expect(path, prop.model).not.toBeNull();
       expect(creditMarkdown).toContain(`assets/${path}`);
+      expect(prop.xFraction).toBeGreaterThanOrEqual(0);
+      expect(prop.xFraction).toBeLessThanOrEqual(1);
+      expect(prop.yFraction).toBeGreaterThanOrEqual(0);
+      expect(prop.yFraction).toBeLessThanOrEqual(1);
+      expect(prop.size).toBeGreaterThan(10);
     }
     for (const key of ['ship', 'station'] as const) {
       expect(creditMarkdown).toContain(`assets/${MODEL_ASSETS[key]}`);
@@ -182,36 +188,33 @@ describe('presentation config', () => {
   it('keeps look, camera and audio tunables as data in src/config.ts', () => {
     const config = createDefaultConfig();
     const { camera, look, audio } = config.presentation;
-    expect(camera.tiltDegrees).toBeGreaterThan(0);
-    expect(camera.tiltDegrees).toBeLessThan(60);
-    expect(camera.heightHeadroom).toBeGreaterThan(0);
+    // Camera tilt and padding stay in the single camera source `config.view`.
+    expect(config.view.tiltDegrees).toBe(25);
+    expect(config.view.padding).toBeGreaterThanOrEqual(0);
     expect(camera.shadowMapSize).toBeGreaterThanOrEqual(512);
 
     const colorKeys: Array<keyof typeof look> = [
-      'background',
       'sectorPlate',
       'sectorPlateRim',
       'ink',
-      'starColor',
       'skyLight',
       'groundLight',
       'sunLight',
       'beamCore',
       'beamGlow',
       'reticle',
-      'asteroidFlash',
       'flashWhite',
-      'gateOpen',
-      'gateLocked',
       'hazardStorm',
       'hazardDebris',
     ];
     for (const key of colorKeys) {
       expect(look[key], key).toMatch(/^#[0-9a-fA-F]{6}$/);
     }
-    expect(look.sectorPlateTints).toHaveLength(4);
-    for (const tint of look.sectorPlateTints) {
-      expect(tint).toMatch(/^#[0-9a-fA-F]{6}$/);
+    for (const palette of Object.values(look.effectColors)) {
+      expect(palette.length).toBeGreaterThanOrEqual(2);
+      for (const color of palette) {
+        expect(color).toMatch(/^#[0-9a-fA-F]{6}$/);
+      }
     }
     expect(look.toonSteps).toBeGreaterThanOrEqual(2);
 

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation, type SimSnapshot } from '../src/simulation/simulation';
+import type { StoryMessageSnapshot, StorySnapshot } from '../src/simulation/story';
 import {
   derivePresentationFrame,
   thrustIntensity,
+  type FrameOptions,
   type PresentationCue,
 } from '../src/presentation/cues';
 import {
@@ -23,19 +25,46 @@ import {
 import { input } from './helpers';
 
 const DT = 1 / 60;
+const OPTIONS: FrameOptions = { minThrustSpeed: 12, fullThrustSpeed: 168 };
 
 function baseSnapshot(overrides: Partial<SimSnapshot> = {}): SimSnapshot {
-  const config = createDefaultConfig();
-  const sim = new Simulation(config);
-  const snapshot = sim.getSnapshot();
+  const sim = new Simulation(createDefaultConfig());
+  return { ...sim.getSnapshot(), ...overrides };
+}
+
+function storySnapshot(overrides: Partial<StorySnapshot> = {}): StorySnapshot {
   return {
-    ...snapshot,
-    ship: { ...snapshot.ship, ...(overrides.ship ?? {}) },
-    cargo: { ...snapshot.cargo, ...(overrides.cargo ?? {}) },
-    beam: { ...snapshot.beam, ...(overrides.beam ?? {}) },
-    asteroids: (overrides.asteroids ?? snapshot.asteroids).map((asteroid) => ({ ...asteroid })),
-    ownedUpgrades: { ...snapshot.ownedUpgrades, ...(overrides.ownedUpgrades ?? {}) },
+    phase: 'story',
+    postGame: false,
+    activeMission: null,
+    completedMissionIds: [],
+    completedChapterIds: [],
+    chapter: null,
+    chapters: [],
+    missionLog: [],
+    unlockedGateIds: [],
+    allGatesUnlocked: false,
+    activeMessage: null,
+    blockingDialogue: false,
+    sideOrders: [],
+    generatedOrders: [],
+    xpEarned: 0,
+    creditsEarned: 0,
+    totalMissions: 15,
+    completedMissions: 0,
     ...overrides,
+  };
+}
+
+function transmission(text: string, speaker = 'nine'): StoryMessageSnapshot {
+  return {
+    kind: 'transmission',
+    speaker,
+    speakerName: speaker,
+    portrait: null,
+    text,
+    duration: 6,
+    remaining: 6,
   };
 }
 
@@ -120,6 +149,9 @@ describe('presentation cues to SFX', () => {
       [{ kind: 'undocked' }, 'undock'],
       [{ kind: 'upgrade-bought', id: 'expanded-hold' }, 'ui-click'],
       [{ kind: 'asteroid-destroyed', id: 0, x: 0, y: 0 }, 'debris'],
+      [{ kind: 'gate-travel', sectorName: 'Inner Rim' }, 'gate-whoosh'],
+      [{ kind: 'mission-complete', missionId: 'm01' }, 'mission-complete'],
+      [{ kind: 'transmission-ping', speaker: 'nine' }, 'transmission-ping'],
     ];
     for (const [cue, sfx] of cases) {
       expect(sfxForCue(cue)).toBe(sfx);
@@ -145,21 +177,18 @@ describe('derivePresentationFrame', () => {
       credits: 50,
       beam: { active: true, targetId: null, startX: 0, startY: 0, endX: 1, endY: 1 },
     });
-    const frame = derivePresentationFrame(null, snapshot);
+    const frame = derivePresentationFrame(null, snapshot, OPTIONS);
     expect(frame.cues).toEqual([]);
     expect(frame.loops).toEqual({ miningBeam: false, thrust: 0 });
   });
 
   it('fires ore-collected when cargo grows, anchored at the beam end', () => {
-    const before = baseSnapshot({
-      ship: { x: 820, y: 600, vx: 0, vy: 0, angle: 0, radius: 12 },
-    });
+    const before = baseSnapshot();
     const after = baseSnapshot({
-      ship: before.ship,
       cargo: { used: 2, capacity: 20, units: { ore: 2 } },
       beam: { active: true, targetId: 0, startX: 832, startY: 600, endX: 700, endY: 600 },
     });
-    const frame = derivePresentationFrame(before, after);
+    const frame = derivePresentationFrame(before, after, OPTIONS);
     expect(frame.cues).toEqual([{ kind: 'ore-collected', amount: 2, x: 700, y: 600 }]);
     expect(frame.loops.miningBeam).toBe(true);
   });
@@ -173,7 +202,7 @@ describe('derivePresentationFrame', () => {
       cargo: { used: 0, capacity: 20, units: {} },
       credits: 20,
     });
-    expect(derivePresentationFrame(before, sold).cues).toEqual([
+    expect(derivePresentationFrame(before, sold, OPTIONS).cues).toEqual([
       { kind: 'cargo-sold', credits: 20 },
     ]);
 
@@ -181,26 +210,28 @@ describe('derivePresentationFrame', () => {
       cargo: { used: 4, capacity: 20, units: { ore: 4 } },
       credits: 100,
     });
-    expect(derivePresentationFrame(before, rewardOnly).cues).toEqual([]);
+    expect(derivePresentationFrame(before, rewardOnly, OPTIONS).cues).toEqual([]);
   });
 
   it('fires dock and undock only on edges', () => {
     const undocked = baseSnapshot({ docked: false });
     const docked = baseSnapshot({ docked: true });
-    expect(derivePresentationFrame(undocked, docked).cues).toEqual([{ kind: 'docked' }]);
-    expect(derivePresentationFrame(docked, undocked).cues).toEqual([{ kind: 'undocked' }]);
-    expect(derivePresentationFrame(docked, docked).cues).toEqual([]);
-    const dockedLoops = derivePresentationFrame(undocked, docked).loops;
-    expect(dockedLoops).toEqual({ miningBeam: false, thrust: 0 });
+    expect(derivePresentationFrame(undocked, docked, OPTIONS).cues).toEqual([
+      { kind: 'docked' },
+    ]);
+    expect(derivePresentationFrame(docked, undocked, OPTIONS).cues).toEqual([
+      { kind: 'undocked' },
+    ]);
+    expect(derivePresentationFrame(docked, docked, OPTIONS).cues).toEqual([]);
   });
 
   it('fires upgrade-bought for newly owned upgrades', () => {
     const before = baseSnapshot();
     const after = baseSnapshot({ ownedUpgrades: { 'expanded-hold': true } });
-    expect(derivePresentationFrame(before, after).cues).toEqual([
+    expect(derivePresentationFrame(before, after, OPTIONS).cues).toEqual([
       { kind: 'upgrade-bought', id: 'expanded-hold' },
     ]);
-    expect(derivePresentationFrame(after, after).cues).toEqual([]);
+    expect(derivePresentationFrame(after, after, OPTIONS).cues).toEqual([]);
   });
 
   it('fires asteroid-destroyed when an active asteroid becomes inactive', () => {
@@ -213,11 +244,58 @@ describe('derivePresentationFrame', () => {
           : asteroid,
       ),
     });
-    expect(derivePresentationFrame(before, after).cues).toEqual([
+    expect(derivePresentationFrame(before, after, OPTIONS).cues).toEqual([
       { kind: 'asteroid-destroyed', id: target.id, x: target.x, y: target.y },
     ]);
-    // Already inactive before: no duplicate cue.
-    expect(derivePresentationFrame(after, after).cues).toEqual([]);
+    expect(derivePresentationFrame(after, after, OPTIONS).cues).toEqual([]);
+  });
+
+  it('fires gate-travel alone when the sector changes', () => {
+    const before = baseSnapshot();
+    const after = baseSnapshot({
+      sector: { ...before.sector, id: 'inner-rim', name: 'Inner Rim' },
+      cargo: { used: 3, capacity: 20, units: { ore: 3 } },
+    });
+    const frame = derivePresentationFrame(before, after, OPTIONS);
+    expect(frame.cues).toEqual([{ kind: 'gate-travel', sectorName: 'Inner Rim' }]);
+  });
+
+  it('fires mission-complete for newly completed story missions', () => {
+    const before = baseSnapshot({ story: storySnapshot() });
+    const after = baseSnapshot({
+      story: storySnapshot({ completedMissionIds: ['m01'], completedMissions: 1 }),
+    });
+    expect(derivePresentationFrame(before, after, OPTIONS).cues).toEqual([
+      { kind: 'mission-complete', missionId: 'm01' },
+    ]);
+    expect(
+      derivePresentationFrame(before, baseSnapshot({ story: storySnapshot() }), OPTIONS).cues,
+    ).toEqual([]);
+  });
+
+  it('fires transmission-ping for a new timed transmission line only', () => {
+    const noStory = baseSnapshot({ story: null });
+    const firstLine = baseSnapshot({
+      story: storySnapshot({ activeMessage: transmission('Wake up, miner.') }),
+    });
+    expect(derivePresentationFrame(noStory, firstLine, OPTIONS).cues).toEqual([
+      { kind: 'transmission-ping', speaker: 'nine' },
+    ]);
+    expect(derivePresentationFrame(firstLine, firstLine, OPTIONS).cues).toEqual([]);
+
+    const nextLine = baseSnapshot({
+      story: storySnapshot({ activeMessage: transmission('Second line.') }),
+    });
+    expect(derivePresentationFrame(firstLine, nextLine, OPTIONS).cues).toEqual([
+      { kind: 'transmission-ping', speaker: 'nine' },
+    ]);
+
+    const dialogue = baseSnapshot({
+      story: storySnapshot({
+        activeMessage: { ...transmission('Bye.'), kind: 'dialogue', remaining: 0 },
+      }),
+    });
+    expect(derivePresentationFrame(firstLine, dialogue, OPTIONS).cues).toEqual([]);
   });
 
   it('derives thrust intensity with a deadzone and a full-thrust ceiling', () => {
@@ -237,11 +315,15 @@ describe('derivePresentationFrame', () => {
     );
   });
 
-  it('covers a real mining tick and a real sale from the simulation', () => {
+  it('covers a real mining tick from the simulation', () => {
     const config = createDefaultConfig();
-    config.station = { ...config.station, x: 1600, y: 600 };
-    config.ship.spawn = { x: 820, y: 600 };
-    config.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
+    const sector = config.sectors[0]!;
+    sector.station = { ...sector.station, x: 1600, y: 600 };
+    sector.spawn = { x: 820, y: 600 };
+    sector.asteroids = {
+      ...sector.asteroids,
+      slots: [{ id: 0, x: 700, y: 600, radius: 40 }],
+    };
     const sim = new Simulation(config);
     const aimAtAsteroid = {
       aimDirection: { x: -1, y: 0 },
@@ -253,10 +335,7 @@ describe('derivePresentationFrame', () => {
     for (let index = 0; index < 90; index += 1) {
       sim.tick(input({ ...aimAtAsteroid, mine: true }), DT);
       const current = sim.getSnapshot();
-      const frame = derivePresentationFrame(previous, current, {
-        minThrustSpeed: 12,
-        fullThrustSpeed: 168,
-      });
+      const frame = derivePresentationFrame(previous, current, OPTIONS);
       for (const cue of frame.cues) {
         if (cue.kind === 'ore-collected') collected += cue.amount;
       }

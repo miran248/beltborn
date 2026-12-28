@@ -1,3 +1,5 @@
+import type { StoryConfig } from './story';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -8,6 +10,8 @@ export type DeviceKind = 'keyboard' | 'gamepad';
 export type UpgradeKind = 'ship' | 'tool';
 
 export type UpgradeStat = 'cargoCapacity' | 'miningRate';
+
+export type CharacterId = 'nine' | 'marrow' | 'vess';
 
 export interface OreType {
   id: string;
@@ -35,15 +39,62 @@ export interface AsteroidSlot {
   radius: number;
 }
 
-export type CharacterId = 'nine' | 'marrow' | 'vess';
+export interface StationDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  dockRadius: number;
+}
+
+export interface GateDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  /** Radius of the gate ring; the ship is "inside the ring" at or below this distance. */
+  radius: number;
+  destinationSectorId: string;
+  /** Chapter progress needed to open the gate (0 = always open). */
+  requiredChapter: number;
+}
+
+export interface AsteroidFieldDef {
+  slots: AsteroidSlot[];
+  oreTypeId: string;
+  orePerAsteroid: number;
+  respawnDelay: number;
+}
+
+export interface SectorTheme {
+  background: number;
+  asteroidFill: number;
+  asteroidOutline: number;
+  asteroidFlash: number;
+  stationColor: number;
+  stationAccent: number;
+  gateColor: number;
+  gateLockedColor: number;
+  starColor: number;
+}
+
+export interface SectorDef {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  spawn: Vec2;
+  station: StationDef;
+  asteroids: AsteroidFieldDef;
+  gates: GateDef[];
+  theme: SectorTheme;
+}
 
 export interface ToonLookConfig {
-  background: string;
   sectorPlate: string;
   sectorPlateRim: string;
-  sectorPlateTints: [string, string, string, string];
   ink: string;
-  starColor: string;
   skyLight: string;
   groundLight: string;
   sunLight: string;
@@ -54,26 +105,32 @@ export interface ToonLookConfig {
   beamCore: string;
   beamGlow: string;
   reticle: string;
-  asteroidFlash: string;
   flashWhite: string;
-  gateOpen: string;
-  gateLocked: string;
   hazardStorm: string;
   hazardDebris: string;
+  effectColors: {
+    sparks: string[];
+    pickup: string[];
+    debris: string[];
+    thrust: string[];
+  };
 }
 
+/**
+ * Environment prop placement is stored as a fraction of the sector size so
+ * the same prop set works across all four sectors.
+ */
 export interface EnvironmentPropConfig {
   model: string;
-  x: number;
-  y: number;
+  xFraction: number;
+  yFraction: number;
+  /** Larger horizontal extent in world units. */
   size: number;
   rotationDegrees: number;
 }
 
 export interface PresentationConfig {
   camera: {
-    tiltDegrees: number;
-    heightHeadroom: number;
     shadowMapSize: number;
   };
   look: ToonLookConfig;
@@ -99,33 +156,18 @@ export interface PresentationConfig {
 
 export interface GameConfig {
   fixedTimestep: number;
-  sector: {
-    width: number;
-    height: number;
-  };
+  startSectorId: string;
+  startingChapter: number;
+  sectors: SectorDef[];
   view: {
     padding: number;
+    tiltDegrees: number;
   };
   ship: {
     radius: number;
-    spawn: Vec2;
     thrustAcceleration: number;
     drag: number;
     maxSpeed: number;
-  };
-  station: {
-    id: string;
-    name: string;
-    x: number;
-    y: number;
-    radius: number;
-    dockRadius: number;
-  };
-  asteroids: {
-    slots: AsteroidSlot[];
-    oreTypeId: string;
-    orePerAsteroid: number;
-    respawnDelay: number;
   };
   mining: {
     range: number;
@@ -147,5 +189,6 @@ export interface GameConfig {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
   };
+  story: StoryConfig;
   presentation: PresentationConfig;
 }
