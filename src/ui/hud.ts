@@ -2,8 +2,8 @@ import type { GameConfig } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
 import type { ScreenPoint } from '../render/gameRenderer';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · M log';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · Y log';
+export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock/gate · M log';
+export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock/gate · Y log';
 
 export interface HudHandlers {
   onSellAll: () => void;
@@ -22,10 +22,13 @@ export class Hud {
   private readonly root: HTMLDivElement;
   private readonly creditsValue: HTMLSpanElement;
   private readonly cargoValue: HTMLSpanElement;
+  private readonly sectorValue: HTMLSpanElement;
+  private readonly gatePrompt: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
+  private readonly panelTitle: HTMLHeadingElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
   private readonly upgradeRows: UpgradeRow[] = [];
@@ -47,17 +50,23 @@ export class Hud {
     cargoLine.append('Cargo: ');
     this.cargoValue = document.createElement('span');
     cargoLine.append(this.cargoValue);
-    stats.append(creditsLine, cargoLine);
+    const sectorLine = document.createElement('div');
+    sectorLine.append('Sector: ');
+    this.sectorValue = document.createElement('span');
+    sectorLine.append(this.sectorValue);
+    stats.append(creditsLine, cargoLine, sectorLine);
 
     this.dockPrompt = document.createElement('div');
     this.dockPrompt.className = 'hud-prompt hidden';
+
+    this.gatePrompt = document.createElement('div');
+    this.gatePrompt.className = 'hud-prompt hud-gate-prompt hidden';
 
     this.hint = document.createElement('div');
     this.hint.className = 'hud-hint';
 
     this.stationLabel = document.createElement('div');
     this.stationLabel.className = 'station-label hidden';
-    this.stationLabel.textContent = config.station.name;
 
     this.overlay = document.createElement('div');
     this.overlay.className = 'dock-overlay hidden';
@@ -66,7 +75,7 @@ export class Hud {
     panel.className = 'dock-panel';
 
     const title = document.createElement('h2');
-    title.textContent = config.station.name;
+    this.panelTitle = title;
     panel.append(title);
 
     const sellSection = document.createElement('section');
@@ -129,6 +138,7 @@ export class Hud {
     this.root.append(
       stats,
       this.dockPrompt,
+      this.gatePrompt,
       this.hint,
       this.stationLabel,
       this.overlay,
@@ -141,6 +151,9 @@ export class Hud {
   update(snapshot: SimSnapshot): void {
     this.creditsValue.textContent = String(snapshot.credits);
     this.cargoValue.textContent = `${snapshot.cargo.used} / ${snapshot.cargo.capacity}`;
+    this.sectorValue.textContent = snapshot.sector.name;
+    this.stationLabel.textContent = snapshot.station.name;
+    this.panelTitle.textContent = snapshot.station.name;
 
     const gamepad = snapshot.activeDevice === 'gamepad';
     this.hint.textContent = gamepad ? GAMEPAD_HINT : KEYBOARD_HINT;
@@ -151,6 +164,24 @@ export class Hud {
     );
     this.overlay.classList.toggle('hidden', !snapshot.docked);
 
+    const prompt = snapshot.gatePrompt;
+    const showGate = prompt !== null && !snapshot.docked;
+    this.gatePrompt.classList.toggle('hidden', !showGate);
+    this.gatePrompt.classList.toggle(
+      'gate-locked',
+      showGate && prompt !== null && !prompt.unlocked,
+    );
+    if (prompt && showGate) {
+      if (prompt.unlocked) {
+        this.gatePrompt.textContent = gamepad
+          ? `Press A to travel to ${prompt.destinationName}`
+          : `Press E to travel to ${prompt.destinationName}`;
+      } else {
+        this.gatePrompt.textContent =
+          `Gate to ${prompt.destinationName} sealed — opens at chapter ${prompt.requiredChapter}`;
+      }
+    }
+
     this.sellDetail.textContent = this.config.oreTypes
       .map((oreType) => {
         const units = snapshot.cargo.units[oreType.id] ?? 0;
@@ -159,7 +190,7 @@ export class Hud {
           `= ${units * oreType.pricePerUnit} credits`
         );
       })
-      .join(' · ');
+      .join('\n');
     this.sellButton.disabled = snapshot.cargo.used <= 0;
 
     for (const row of this.upgradeRows) {

@@ -1,10 +1,21 @@
-import type { AsteroidSlot, GameConfig } from './simulation/types';
+import type {
+  AsteroidSlot,
+  GameConfig,
+  GateDef,
+  SectorDef,
+  SectorTheme,
+} from './simulation/types';
 import type { StoryConfig } from './simulation/story';
 
-const STATION_X = 1000;
-const STATION_Y = 600;
+function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
+  return slots.map((slot) => ({ ...slot }));
+}
 
-const asteroidSlots: AsteroidSlot[] = [
+function cloneGates(gates: GateDef[]): GateDef[] {
+  return gates.map((gate) => ({ ...gate }));
+}
+
+const HOME_SLOTS: AsteroidSlot[] = [
   { id: 0, x: 1280, y: 470, radius: 42 },
   { id: 1, x: 1470, y: 650, radius: 36 },
   { id: 2, x: 1310, y: 900, radius: 44 },
@@ -17,6 +28,254 @@ const asteroidSlots: AsteroidSlot[] = [
   { id: 9, x: 1420, y: 330, radius: 40 },
   { id: 10, x: 740, y: 670, radius: 34 },
 ];
+
+const INNER_RIM_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1420, y: 360, radius: 44 },
+  { id: 1, x: 1630, y: 540, radius: 38 },
+  { id: 2, x: 1700, y: 820, radius: 46 },
+  { id: 3, x: 1430, y: 1030, radius: 40 },
+  { id: 4, x: 1080, y: 1080, radius: 42 },
+  { id: 5, x: 760, y: 940, radius: 38 },
+  { id: 6, x: 560, y: 760, radius: 44 },
+  { id: 7, x: 470, y: 430, radius: 40 },
+  { id: 8, x: 720, y: 260, radius: 36 },
+  { id: 9, x: 1020, y: 200, radius: 42 },
+  { id: 10, x: 1300, y: 180, radius: 34 },
+  { id: 11, x: 860, y: 560, radius: 32 },
+];
+
+const DEEP_FIELD_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1520, y: 330, radius: 46 },
+  { id: 1, x: 1760, y: 520, radius: 40 },
+  { id: 2, x: 1880, y: 860, radius: 48 },
+  { id: 3, x: 1620, y: 1060, radius: 42 },
+  { id: 4, x: 1250, y: 1140, radius: 38 },
+  { id: 5, x: 900, y: 1080, radius: 46 },
+  { id: 6, x: 620, y: 900, radius: 40 },
+  { id: 7, x: 480, y: 620, radius: 38 },
+  { id: 8, x: 620, y: 360, radius: 44 },
+  { id: 9, x: 940, y: 200, radius: 40 },
+  { id: 10, x: 1280, y: 180, radius: 46 },
+  { id: 11, x: 1600, y: 220, radius: 34 },
+  { id: 12, x: 1480, y: 700, radius: 30 },
+];
+
+const SEALED_CLAIM_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1360, y: 330, radius: 48 },
+  { id: 1, x: 1580, y: 520, radius: 40 },
+  { id: 2, x: 1640, y: 820, radius: 44 },
+  { id: 3, x: 1340, y: 1000, radius: 40 },
+  { id: 4, x: 1000, y: 1060, radius: 46 },
+  { id: 5, x: 680, y: 980, radius: 38 },
+  { id: 6, x: 440, y: 760, radius: 44 },
+  { id: 7, x: 360, y: 420, radius: 40 },
+  { id: 8, x: 650, y: 240, radius: 46 },
+  { id: 9, x: 1000, y: 180, radius: 34 },
+  { id: 10, x: 1220, y: 580, radius: 30 },
+];
+
+const HOME_THEME: SectorTheme = {
+  background: 0x05070d,
+  asteroidFill: 0x3b4350,
+  asteroidOutline: 0x8b96a8,
+  asteroidFlash: 0xd6e8ff,
+  stationColor: 0xe7c77d,
+  stationAccent: 0x9b8552,
+  gateColor: 0x7df9ff,
+  gateLockedColor: 0xb35c5c,
+  starColor: 0x9fb4d8,
+};
+
+const INNER_RIM_THEME: SectorTheme = {
+  background: 0x100b08,
+  asteroidFill: 0x5a4335,
+  asteroidOutline: 0xb08b6a,
+  asteroidFlash: 0xffe0b8,
+  stationColor: 0xf0b06a,
+  stationAccent: 0xa4764b,
+  gateColor: 0x8dffc4,
+  gateLockedColor: 0xc05a4a,
+  starColor: 0xe0c3a0,
+};
+
+const DEEP_FIELD_THEME: SectorTheme = {
+  background: 0x040a14,
+  asteroidFill: 0x273a5e,
+  asteroidOutline: 0x6f8fc4,
+  asteroidFlash: 0xcfe6ff,
+  stationColor: 0x9cc9ff,
+  stationAccent: 0x5c7fb5,
+  gateColor: 0x7df9ff,
+  gateLockedColor: 0xc05a4a,
+  starColor: 0x8fb4ff,
+};
+
+const SEALED_CLAIM_THEME: SectorTheme = {
+  background: 0x0a0712,
+  asteroidFill: 0x3f2f5a,
+  asteroidOutline: 0x9a7ed0,
+  asteroidFlash: 0xf0d8ff,
+  stationColor: 0xd8b4ff,
+  stationAccent: 0x7d5fa8,
+  gateColor: 0xc8a6ff,
+  gateLockedColor: 0xd05a8a,
+  starColor: 0xc3b4e8,
+};
+
+function createSectors(): SectorDef[] {
+  return [
+    {
+      id: 'home-belt',
+      name: 'Home Belt',
+      width: 2000,
+      height: 1200,
+      spawn: { x: 820, y: 600 },
+      station: {
+        id: 'belt-station',
+        name: 'Belt Station 9',
+        x: 1000,
+        y: 600,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(HOME_SLOTS),
+        oreTypeId: 'ore',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'home-inner-gate',
+          name: 'Rim Gate',
+          x: 1760,
+          y: 600,
+          radius: 70,
+          destinationSectorId: 'inner-rim',
+          requiredChapter: 1,
+        },
+      ]),
+      theme: { ...HOME_THEME },
+    },
+    {
+      id: 'inner-rim',
+      name: 'Inner Rim',
+      width: 2200,
+      height: 1250,
+      spawn: { x: 920, y: 625 },
+      station: {
+        id: 'inner-rim-outpost',
+        name: 'Inner Rim Outpost',
+        x: 1100,
+        y: 625,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(INNER_RIM_SLOTS),
+        oreTypeId: 'rimstone',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'inner-home-gate',
+          name: 'Home Gate',
+          x: 200,
+          y: 625,
+          radius: 70,
+          destinationSectorId: 'home-belt',
+          requiredChapter: 0,
+        },
+        {
+          id: 'inner-deep-gate',
+          name: 'Deep Gate',
+          x: 2000,
+          y: 625,
+          radius: 70,
+          destinationSectorId: 'deep-field',
+          requiredChapter: 2,
+        },
+      ]),
+      theme: { ...INNER_RIM_THEME },
+    },
+    {
+      id: 'deep-field',
+      name: 'Deep Field',
+      width: 2400,
+      height: 1300,
+      spawn: { x: 1040, y: 650 },
+      station: {
+        id: 'deep-field-relay',
+        name: 'Deep Field Relay',
+        x: 1200,
+        y: 650,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(DEEP_FIELD_SLOTS),
+        oreTypeId: 'deep-cobalt',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'deep-inner-gate',
+          name: 'Inner Gate',
+          x: 220,
+          y: 650,
+          radius: 70,
+          destinationSectorId: 'inner-rim',
+          requiredChapter: 0,
+        },
+        {
+          id: 'deep-sealed-gate',
+          name: 'Claim Gate',
+          x: 2180,
+          y: 650,
+          radius: 70,
+          destinationSectorId: 'sealed-claim',
+          requiredChapter: 3,
+        },
+      ]),
+      theme: { ...DEEP_FIELD_THEME },
+    },
+    {
+      id: 'sealed-claim',
+      name: 'The Sealed Claim',
+      width: 2100,
+      height: 1200,
+      spawn: { x: 900, y: 600 },
+      station: {
+        id: 'sealed-claim-station',
+        name: 'Sealed Claim Station',
+        x: 1050,
+        y: 600,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(SEALED_CLAIM_SLOTS),
+        oreTypeId: 'voidglass',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'sealed-deep-gate',
+          name: 'Return Gate',
+          x: 1900,
+          y: 600,
+          radius: 70,
+          destinationSectorId: 'deep-field',
+          requiredChapter: 0,
+        },
+      ]),
+      theme: { ...SEALED_CLAIM_THEME },
+    },
+  ];
+}
 
 function createStoryConfig(): StoryConfig {
   return {
@@ -702,33 +961,18 @@ function createStoryConfig(): StoryConfig {
 export function createDefaultConfig(): GameConfig {
   return {
     fixedTimestep: 1 / 60,
-    sector: {
-      width: 2000,
-      height: 1200,
-    },
+    startSectorId: 'home-belt',
+    startingChapter: 1,
+    sectors: createSectors(),
     view: {
       padding: 60,
+      tiltDegrees: 25,
     },
     ship: {
       radius: 12,
-      spawn: { x: 820, y: STATION_Y },
       thrustAcceleration: 340,
       drag: 0.55,
       maxSpeed: 240,
-    },
-    station: {
-      id: 'belt-station',
-      name: 'Belt Station',
-      x: STATION_X,
-      y: STATION_Y,
-      radius: 55,
-      dockRadius: 120,
-    },
-    asteroids: {
-      slots: asteroidSlots.map((slot) => ({ ...slot })),
-      oreTypeId: 'ore',
-      orePerAsteroid: 10,
-      respawnDelay: 10,
     },
     mining: {
       range: 170,
@@ -741,7 +985,12 @@ export function createDefaultConfig(): GameConfig {
     cargo: {
       capacity: 20,
     },
-    oreTypes: [{ id: 'ore', name: 'Raw ore', pricePerUnit: 5 }],
+    oreTypes: [
+      { id: 'ore', name: 'Raw ore', pricePerUnit: 5 },
+      { id: 'rimstone', name: 'Rimstone', pricePerUnit: 12 },
+      { id: 'deep-cobalt', name: 'Deep cobalt', pricePerUnit: 25 },
+      { id: 'voidglass', name: 'Voidglass', pricePerUnit: 50 },
+    ],
     economy: {
       startingCredits: 0,
     },

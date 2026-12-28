@@ -8,7 +8,7 @@ import {
   type StoryConfig,
   type StoryEvent,
 } from '../src/simulation/story';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
@@ -375,9 +375,10 @@ describe('simulation story wiring', () => {
   function playConfig() {
     const config = createDefaultConfig();
     config.story.timing.transmissionLineSeconds = 0.1;
-    config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-    config.ship.spawn = { x: 950, y: 600 };
-    config.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 20 }];
+    const sector = homeSector(config);
+    sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    sector.spawn = { x: 950, y: 600 };
+    sector.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 20 }];
     return config;
   }
 
