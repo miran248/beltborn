@@ -40,10 +40,9 @@ export class StoryUi {
   private readonly logBody: HTMLDivElement;
   private readonly orderBoard: HTMLDivElement | null;
   private logOpen = false;
+  private visible = true;
   private orderBoardSignature: string | null = null;
-  private previousGamepadButtons: boolean[] = [];
   private currentPortrait: string | null = null;
-  private readonly cleanup: Array<() => void> = [];
 
   constructor(private readonly handlers: StoryUiHandlers) {
     this.root = element('div', 'story-root');
@@ -103,69 +102,39 @@ export class StoryUi {
     container.append(this.root);
 
     this.orderBoard = this.buildOrderBoard();
-
-    const keyListener = (event: KeyboardEvent): void => {
-      if (event.repeat) return;
-      if (event.code === 'KeyM') {
-        event.preventDefault();
-        this.setLogOpen(!this.logOpen);
-      } else if (event.code === 'Escape' && this.logOpen) {
-        event.preventDefault();
-        this.setLogOpen(false);
-      }
-    };
-    window.addEventListener('keydown', keyListener);
-    this.cleanup.push(() => window.removeEventListener('keydown', keyListener));
   }
 
   dispose(): void {
-    for (const remove of this.cleanup) remove();
-    this.cleanup.length = 0;
     this.root.remove();
     this.orderBoard?.remove();
   }
 
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.root.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.logOpen = false;
+      this.logOverlay.classList.add('hidden');
+      this.orderBoard?.classList.add('hidden');
+    }
+  }
+
   update(snapshot: SimSnapshot): void {
+    if (!this.visible) return;
     const story = snapshot.story;
-    this.pollGamepad();
     this.renderObjective(story);
     this.renderMessage(story);
     this.renderLog(story);
     this.renderOrderBoard(story, snapshot.docked);
   }
 
-  private setLogOpen(open: boolean): void {
-    this.logOpen = open;
-    this.logOverlay.classList.toggle('hidden', !open);
+  isLogOpen(): boolean {
+    return this.logOpen;
   }
 
-  private pollGamepad(): void {
-    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
-      return;
-    }
-    let pad: Gamepad | null = null;
-    for (const candidate of navigator.getGamepads()) {
-      if (candidate && candidate.connected) {
-        pad = candidate;
-        break;
-      }
-    }
-    if (!pad) {
-      this.previousGamepadButtons = [];
-      return;
-    }
-    const pressed: boolean[] = [];
-    for (let index = 0; index < pad.buttons.length; index += 1) {
-      const button = pad.buttons[index];
-      const isPressed = button ? button.pressed || button.value > 0.5 : false;
-      pressed[index] = isPressed;
-      if (!isPressed) continue;
-      const wasPressed = this.previousGamepadButtons[index] === true;
-      if (wasPressed) continue;
-      if (index === 3) this.setLogOpen(!this.logOpen);
-      if (index === 1 && this.logOpen) this.setLogOpen(false);
-    }
-    this.previousGamepadButtons = pressed;
+  setLogOpen(open: boolean): void {
+    this.logOpen = open;
+    this.logOverlay.classList.toggle('hidden', !open);
   }
 
   private renderObjective(story: StorySnapshot | null): void {

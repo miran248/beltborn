@@ -1,4 +1,4 @@
-import type { StoryConfig } from './story';
+import type { StoryConfig, StorySaveData } from './story';
 
 export interface Vec2 {
   x: number;
@@ -152,6 +152,69 @@ export interface HullConfig {
   towRestoredHullFraction: number;
 }
 
+export interface ShipState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+}
+
+export interface AsteroidRunState {
+  id: number;
+  active: boolean;
+  integrity: number;
+  respawnTimer: number;
+  flashTimer: number;
+}
+
+export interface ProgressionState {
+  xp: number;
+  level: number;
+  skillPoints: number;
+  skillRanks: Record<string, number>;
+}
+
+export interface HullState {
+  value: number;
+  max: number;
+}
+
+export interface RockRunState {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface RunState {
+  sectorId: string;
+  time: number;
+  ship: ShipState;
+  asteroids: AsteroidRunState[];
+  cargo: Record<string, number>;
+  credits: number;
+  progression: ProgressionState;
+  /** Fractional refinery yield carried per output item id. */
+  refineYieldCarry: Record<string, number>;
+  hull: HullState;
+  towCount: number;
+  lastTowCargoLost: Record<string, number>;
+  rocks: RockRunState[];
+  chapter: number;
+  postGame: boolean;
+  /** Versioned story/world campaign state, or null for a run without a started story. */
+  story: StorySaveData | null;
+}
+
+export type AutoSaveTrigger = 'dock' | 'undock' | 'mission-complete';
+
+export interface SaveStateSnapshot {
+  revision: number;
+  lastTrigger: AutoSaveTrigger | null;
+}
+
 export interface AsteroidSlot {
   id: number;
   x: number;
@@ -241,11 +304,15 @@ export interface GameConfig {
   oreTypes: OreType[];
   goods: CommodityDef[];
   recipes: RecipeDef[];
+  progression: ProgressionConfig;
   economy: {
     startingCredits: number;
   };
-  progression: ProgressionConfig;
   hull: HullConfig;
+  audio: {
+    defaultMusicVolume: number;
+    defaultSfxVolume: number;
+  };
   input: {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;

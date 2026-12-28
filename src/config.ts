@@ -2,9 +2,9 @@ import type {
   AsteroidSlot,
   CommodityDef,
   GameConfig,
-  ProgressionConfig,
   GateDef,
   HazardsConfig,
+  ProgressionConfig,
   RecipeDef,
   SectorDef,
   SectorTheme,
@@ -1399,9 +1399,6 @@ export function createDefaultConfig(): GameConfig {
       ingredients: recipe.ingredients.map((ingredient) => ({ ...ingredient })),
       output: { ...recipe.output },
     })),
-    economy: {
-      startingCredits: 0,
-    },
     progression: {
       ...progression,
       xp: { ...progression.xp },
@@ -1413,11 +1410,18 @@ export function createDefaultConfig(): GameConfig {
         effect: node.effect.map((effect) => ({ ...effect })),
       })),
     },
+    economy: {
+      startingCredits: 0,
+    },
     hull: {
       max: 100,
       repairCostPerUnit: 1,
       towCargoLossFraction: 0.25,
       towRestoredHullFraction: 0.25,
+    },
+    audio: {
+      defaultMusicVolume: 0.6,
+      defaultSfxVolume: 0.8,
     },
     input: {
       gamepadDeadzone: 0.25,
