@@ -4,6 +4,10 @@ import { Simulation } from './simulation/simulation';
 import { GameRenderer } from './render/gameRenderer';
 import { Hud } from './ui/hud';
 import { InputController } from './input/inputController';
+import { AudioEngine } from './audio/audioEngine';
+import { mountAudioSettingsView } from './ui/audioSettings';
+import { derivePresentationFrame } from './presentation/cues';
+import type { SimSnapshot } from './simulation/simulation';
 
 const canvas = document.getElementById('game');
 if (!(canvas instanceof HTMLCanvasElement)) {
@@ -13,29 +17,49 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 const config = defaultConfig;
 const sim = new Simulation(config);
 const renderer = new GameRenderer(canvas, config);
+const audio = new AudioEngine(config);
+// The base slice has no title screen yet; the app shell can switch this to the
+// title theme or the chapter track from `musicTrackForChapter(chapter)`.
+audio.setMusic('chapter-1');
+
 const hud = new Hud(config, {
   onSellAll: () => {
+    audio.playSfx('ui-click');
     sim.sellAll();
   },
   onBuyUpgrade: (id) => {
+    audio.playSfx('ui-click');
     sim.buyUpgrade(id);
   },
   onUndock: () => {
     sim.undock();
   },
 });
+mountAudioSettingsView(document.getElementById('hud') ?? document.body, audio);
+
 const input = new InputController(config, canvas);
 const screenToWorld = (clientX: number, clientY: number) =>
   renderer.screenToWorld(clientX, clientY);
 
+const frameOptions = {
+  minThrustSpeed: config.ship.maxSpeed * config.presentation.audio.thrustMinSpeedRatio,
+  fullThrustSpeed: config.ship.maxSpeed * config.presentation.audio.thrustFullSpeedRatio,
+};
+
 let lastTime = performance.now();
 let accumulator = 0;
+let previousSnapshot: SimSnapshot | null = null;
+let triedGamepadUnlock = false;
 
 function frame(now: number): void {
   const elapsed = Math.min(Math.max(0, (now - lastTime) / 1000), 0.25);
   lastTime = now;
 
   const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
+  if (!audio.unlocked && sampled.activeDevice === 'gamepad' && !triedGamepadUnlock) {
+    triedGamepadUnlock = true;
+    void audio.unlock();
+  }
   accumulator += elapsed;
 
   let stepped = false;
@@ -52,7 +76,11 @@ function frame(now: number): void {
   }
 
   const snapshot = sim.getSnapshot();
-  renderer.render(snapshot);
+  const presentationFrame = derivePresentationFrame(previousSnapshot, snapshot, frameOptions);
+  previousSnapshot = snapshot;
+
+  renderer.render(snapshot, presentationFrame);
+  audio.applyFrame(presentationFrame);
   hud.update(snapshot);
   hud.updateStationLabel(
     renderer.projectToScreen(snapshot.station.x, snapshot.station.y),

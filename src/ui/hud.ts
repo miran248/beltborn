@@ -39,15 +39,24 @@ export class Hud {
 
     const stats = document.createElement('div');
     stats.className = 'hud-stats';
-    const creditsLine = document.createElement('div');
-    creditsLine.append('Credits: ');
+    const creditsChip = document.createElement('div');
+    creditsChip.className = 'hud-chip hud-chip-credits';
+    const creditsLabel = document.createElement('span');
+    creditsLabel.className = 'hud-chip-label';
+    creditsLabel.textContent = 'Credits';
     this.creditsValue = document.createElement('span');
-    creditsLine.append(this.creditsValue);
-    const cargoLine = document.createElement('div');
-    cargoLine.append('Cargo: ');
+    this.creditsValue.className = 'hud-chip-value';
+    creditsChip.append(creditsLabel, this.creditsValue);
+
+    const cargoChip = document.createElement('div');
+    cargoChip.className = 'hud-chip hud-chip-cargo';
+    const cargoLabel = document.createElement('span');
+    cargoLabel.className = 'hud-chip-label';
+    cargoLabel.textContent = 'Cargo';
     this.cargoValue = document.createElement('span');
-    cargoLine.append(this.cargoValue);
-    stats.append(creditsLine, cargoLine);
+    this.cargoValue.className = 'hud-chip-value';
+    cargoChip.append(cargoLabel, this.cargoValue);
+    stats.append(creditsChip, cargoChip);
 
     this.dockPrompt = document.createElement('div');
     this.dockPrompt.className = 'hud-prompt hidden';
@@ -65,22 +74,32 @@ export class Hud {
     const panel = document.createElement('div');
     panel.className = 'dock-panel';
 
+    const header = document.createElement('div');
+    header.className = 'dock-header';
     const title = document.createElement('h2');
+    title.className = 'dock-title';
     title.textContent = config.station.name;
-    panel.append(title);
+    const subtitle = document.createElement('div');
+    subtitle.className = 'dock-subtitle';
+    subtitle.textContent = 'Berth 9 · Trade & Refit';
+    header.append(title, subtitle);
+    panel.append(header);
 
     const sellSection = document.createElement('section');
+    sellSection.className = 'dock-section';
     const sellTitle = document.createElement('h3');
     sellTitle.textContent = 'Sell';
     this.sellDetail = document.createElement('div');
     this.sellDetail.className = 'sell-detail';
     this.sellButton = document.createElement('button');
     this.sellButton.type = 'button';
+    this.sellButton.className = 'btn btn-primary';
     this.sellButton.textContent = 'Sell all';
     this.sellButton.addEventListener('click', handlers.onSellAll);
     sellSection.append(sellTitle, this.sellDetail, this.sellButton);
 
     const upgradesSection = document.createElement('section');
+    upgradesSection.className = 'dock-section';
     const upgradesTitle = document.createElement('h3');
     upgradesTitle.textContent = 'Upgrades';
     const upgradeList = document.createElement('div');
@@ -109,6 +128,7 @@ export class Hud {
 
       const button = document.createElement('button');
       button.type = 'button';
+      button.className = 'btn';
       button.textContent = 'Buy';
       button.addEventListener('click', () => handlers.onBuyUpgrade(upgrade.id));
 
@@ -118,12 +138,16 @@ export class Hud {
     }
     upgradesSection.append(upgradesTitle, upgradeList);
 
+    const footer = document.createElement('div');
+    footer.className = 'dock-footer';
     const undockButton = document.createElement('button');
     undockButton.type = 'button';
+    undockButton.className = 'btn btn-ghost';
     undockButton.textContent = 'Undock';
     undockButton.addEventListener('click', handlers.onUndock);
+    footer.append(undockButton);
 
-    panel.append(sellSection, upgradesSection, undockButton);
+    panel.append(sellSection, upgradesSection, footer);
     this.overlay.append(panel);
 
     this.root.append(
@@ -174,6 +198,6 @@ export class Hud {
     if (!point.visible) return;
     this.stationLabel.style.transform =
       `translate(${Math.round(point.x)}px, ${Math.round(point.y)}px) ` +
-      'translate(-50%, -150%)';
+      'translate(-50%, -240%)';
   }
 }

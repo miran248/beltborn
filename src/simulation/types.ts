@@ -35,6 +35,68 @@ export interface AsteroidSlot {
   radius: number;
 }
 
+export type CharacterId = 'nine' | 'marrow' | 'vess';
+
+export interface ToonLookConfig {
+  background: string;
+  sectorPlate: string;
+  sectorPlateRim: string;
+  sectorPlateTints: [string, string, string, string];
+  ink: string;
+  starColor: string;
+  skyLight: string;
+  groundLight: string;
+  sunLight: string;
+  sunIntensity: number;
+  ambientIntensity: number;
+  toonSteps: number;
+  inkThickness: number;
+  beamCore: string;
+  beamGlow: string;
+  reticle: string;
+  asteroidFlash: string;
+  flashWhite: string;
+  gateOpen: string;
+  gateLocked: string;
+  hazardStorm: string;
+  hazardDebris: string;
+}
+
+export interface EnvironmentPropConfig {
+  model: string;
+  x: number;
+  y: number;
+  size: number;
+  rotationDegrees: number;
+}
+
+export interface PresentationConfig {
+  camera: {
+    tiltDegrees: number;
+    heightHeadroom: number;
+    shadowMapSize: number;
+  };
+  look: ToonLookConfig;
+  environment: {
+    props: EnvironmentPropConfig[];
+  };
+  models: {
+    asteroidVariants: string[];
+  };
+  audio: {
+    masterVolume: number;
+    musicVolume: number;
+    sfxVolume: number;
+    musicFadeSeconds: number;
+    loopFadeSeconds: number;
+    beamLoopGain: number;
+    thrustLoopGain: number;
+    thrustMinSpeedRatio: number;
+    thrustFullSpeedRatio: number;
+    storageKey: string;
+  };
+}
+
 export interface GameConfig {
   fixedTimestep: number;
   sector: {
@@ -85,4 +147,5 @@ export interface GameConfig {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
   };
+  presentation: PresentationConfig;
 }
