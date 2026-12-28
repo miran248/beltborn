@@ -21,7 +21,8 @@ Versioned releases are automated with [release-please](https://github.com/google
 - A person reviews and merges the release pull request (human merge gate). Merging it tags `vX.Y.Z`, publishes a GitHub Release with the `CHANGELOG.md` notes, and updates the manifest.
 - Versions follow [Conventional Commits](https://www.conventionalcommits.org/) mapped to semver (`feat` minor, `fix` patch, breaking changes major).
 - The first release, `1.0.0`, is bootstrapped with a `Release-As: 1.0.0` footer line in the merged commit message on `main`.
-- The workflow runs with least-privilege permissions: `contents: write` and `pull-requests: write`.
+- The workflow runs with least-privilege permissions, granting only the scopes release-please needs to open the release PR and create the tag and GitHub Release; `tests/release-config.test.ts` guards the config, manifest and workflow permissions.
+- **Prerequisites:** the repository Actions setting "Allow GitHub Actions to create and approve pull requests" must be enabled so the default `GITHUB_TOKEN` can open the release PR. Release PRs opened with `GITHUB_TOKEN` do not trigger other workflows, so the Pages deploy and CI checks do not run on the release PR; they run on `main` after merge. A PAT or GitHub App token is only needed if workflows must run on the release PR itself.
 
 ## Controls
 
