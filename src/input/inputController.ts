@@ -28,8 +28,15 @@ export class InputController {
   private mouseMoveAccumulator = 0;
   private pendingInteract = false;
   private pendingCancel = false;
+  private pendingMenuUp = false;
+  private pendingMenuDown = false;
+  private pendingMenuConfirm = false;
+  private docked = false;
+  private blockingDialogue = false;
   private activeDevice: DeviceKind = 'keyboard';
   private previousButtons: boolean[] = [];
+  private previousStickUp = false;
+  private previousStickDown = false;
   private readonly cleanup: Array<() => void> = [];
 
   constructor(
@@ -62,6 +69,35 @@ export class InputController {
   actionsConsumed(): void {
     this.pendingInteract = false;
     this.pendingCancel = false;
+    this.pendingMenuUp = false;
+    this.pendingMenuDown = false;
+    this.pendingMenuConfirm = false;
+  }
+
+  /** Main passes the current dock state so A confirms dock buttons while docked. */
+  setDocked(docked: boolean): void {
+    this.docked = docked;
+  }
+
+  /**
+   * Main passes whether the story blocking dialogue modal is up. While it is,
+   * interact advances the dialogue and dock/menu shortcuts are suppressed.
+   */
+  setBlockingDialogue(blocking: boolean): void {
+    this.blockingDialogue = blocking;
+    if (blocking) {
+      this.pendingMenuUp = false;
+      this.pendingMenuDown = false;
+      this.pendingMenuConfirm = false;
+      this.pendingCancel = false;
+    }
+  }
+
+  /** Menu edges are forwarded to the dock overlay once per frame. */
+  menuConsumed(): void {
+    this.pendingMenuUp = false;
+    this.pendingMenuDown = false;
+    this.pendingMenuConfirm = false;
   }
 
   sample(ship: ShipPose, screenToWorld: ScreenToWorld): TickInput {
@@ -119,6 +155,9 @@ export class InputController {
       interactPressed: this.pendingInteract,
       cancelPressed: this.pendingCancel,
       activeDevice: this.activeDevice,
+      menuUp: this.pendingMenuUp,
+      menuDown: this.pendingMenuDown,
+      menuConfirm: this.pendingMenuConfirm,
     };
   }
 
@@ -135,15 +174,46 @@ export class InputController {
     const keyEvent = event as KeyboardEvent;
     this.keys.add(keyEvent.code);
     this.switchDevice({ kind: 'keyboardKey' });
+    const isMenuKey =
+      keyEvent.code === 'ArrowUp' ||
+      keyEvent.code === 'ArrowDown' ||
+      keyEvent.code === 'Enter' ||
+      keyEvent.code === 'Space';
+    if (isMenuKey && this.docked) {
+      // The dock overlay drives focus and activation from the menu edges below.
+      keyEvent.preventDefault();
+    }
     if (!keyEvent.repeat) {
       if (keyEvent.code === 'KeyE') this.pendingInteract = true;
-      if (keyEvent.code === 'Escape') this.pendingCancel = true;
+      if (keyEvent.code === 'Escape' && !this.blockingDialogue) {
+        this.pendingCancel = true;
+      }
+      if (!this.blockingDialogue) {
+        if (keyEvent.code === 'ArrowUp') this.pendingMenuUp = true;
+        if (keyEvent.code === 'ArrowDown') this.pendingMenuDown = true;
+        if (keyEvent.code === 'Enter' || keyEvent.code === 'Space') {
+          this.pendingMenuConfirm = true;
+        }
+      } else if (
+        this.docked &&
+        (keyEvent.code === 'Enter' || keyEvent.code === 'Space')
+      ) {
+        // Behind the blocking dialogue modal, confirm advances the dialogue.
+        this.pendingInteract = true;
+      }
     }
   };
 
   private readonly handleKeyUp = (event: Event): void => {
     const keyEvent = event as KeyboardEvent;
     this.keys.delete(keyEvent.code);
+    if (
+      this.docked &&
+      (keyEvent.code === 'Space' || keyEvent.code === 'Enter')
+    ) {
+      // Prevent the native button click; menuConfirm already activated it.
+      keyEvent.preventDefault();
+    }
   };
 
   private readonly handleMouseDown = (event: Event): void => {
@@ -200,6 +270,8 @@ export class InputController {
     this.keys.clear();
     this.mouseDown = false;
     this.previousButtons = [];
+    this.previousStickUp = false;
+    this.previousStickDown = false;
   };
 
   private readonly handleContextMenu = (event: Event): void => {
@@ -224,8 +296,21 @@ export class InputController {
         this.switchDevice({ kind: 'gamepadButton' });
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
-          if (index === 0) this.pendingInteract = true;
-          if (index === 1) this.pendingCancel = true;
+          if (index === 0) {
+            // A advances blocking dialogue, docks while flying, or confirms a dock button.
+            if (this.blockingDialogue) this.pendingInteract = true;
+            else if (this.docked) this.pendingMenuConfirm = true;
+            else this.pendingInteract = true;
+          }
+          if (index === 1 && !this.blockingDialogue) {
+            this.pendingCancel = true;
+          }
+          if (index === 12 && !this.blockingDialogue) {
+            this.pendingMenuUp = true;
+          }
+          if (index === 13 && !this.blockingDialogue) {
+            this.pendingMenuDown = true;
+          }
         }
       }
     }
@@ -238,6 +323,16 @@ export class InputController {
     if (magnitude > 0) {
       this.switchDevice({ kind: 'gamepadAxis', magnitude });
     }
+
+    const vertical = axes[1] ?? 0;
+    const stickUp = vertical <= -0.6;
+    const stickDown = vertical >= 0.6;
+    if (this.docked && !this.blockingDialogue) {
+      if (stickUp && !this.previousStickUp) this.pendingMenuUp = true;
+      if (stickDown && !this.previousStickDown) this.pendingMenuDown = true;
+    }
+    this.previousStickUp = stickUp;
+    this.previousStickDown = stickDown;
   }
 
   private readGamepad(): Gamepad | null {

@@ -24,6 +24,12 @@ const hud = new Hud(config, {
   onUndock: () => {
     sim.undock();
   },
+  onRefine: (recipeId) => {
+    sim.refine(recipeId);
+  },
+  onRepair: () => {
+    sim.repairHull();
+  },
 });
 sim.startStory();
 const storyUi = new StoryUi({
@@ -49,6 +55,12 @@ function frame(now: number): void {
   lastTime = now;
 
   const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
+  hud.handleMenuEdges({
+    up: sampled.menuUp === true,
+    down: sampled.menuDown === true,
+    confirm: sampled.menuConfirm === true,
+  });
+  input.menuConsumed();
   accumulator += elapsed;
 
   let stepped = false;
@@ -65,6 +77,8 @@ function frame(now: number): void {
   }
 
   const snapshot = sim.getSnapshot();
+  input.setDocked(snapshot.docked);
+  input.setBlockingDialogue(snapshot.story?.blockingDialogue === true);
   renderer.render(snapshot);
   hud.update(snapshot);
   storyUi.update(snapshot);

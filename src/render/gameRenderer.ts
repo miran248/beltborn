@@ -25,6 +25,11 @@ interface GateVisual {
   material: THREE.LineBasicMaterial;
 }
 
+interface StormVisual {
+  fillMaterial: THREE.MeshBasicMaterial;
+  ringMaterial: THREE.LineBasicMaterial;
+}
+
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -83,6 +88,8 @@ export class GameRenderer {
   private readonly sectorRoot = new THREE.Group();
   private readonly asteroidVisuals = new Map<number, AsteroidVisual>();
   private readonly gateVisuals = new Map<string, GateVisual>();
+  private readonly rockVisuals = new Map<string, THREE.Group>();
+  private readonly stormVisuals = new Map<string, StormVisual>();
   private stationGroup: THREE.Group | null = null;
   private readonly beamMesh: THREE.Mesh;
   private readonly reticle: THREE.Group;
@@ -196,6 +203,28 @@ export class GameRenderer {
         .lerp(this.flashOutline, intensity);
     }
 
+    for (const rock of snapshot.hazards.driftingRocks) {
+      const group = this.rockVisuals.get(rock.id);
+      if (group) group.position.set(rock.x, rock.y, 0);
+    }
+    for (const storm of snapshot.hazards.ionStorms) {
+      const visual = this.stormVisuals.get(storm.id);
+      if (!visual) continue;
+      if (storm.active) {
+        const phase = hashString(storm.id) % 7;
+        const pulse = 0.5 + 0.5 * Math.sin(snapshot.time * 5 + phase);
+        visual.fillMaterial.opacity = 0.14 + 0.1 * pulse;
+        visual.ringMaterial.opacity = 0.7 + 0.25 * pulse;
+        visual.fillMaterial.color.setHex(theme.gateColor);
+        visual.ringMaterial.color.setHex(theme.gateColor);
+      } else {
+        visual.fillMaterial.opacity = 0.035;
+        visual.ringMaterial.opacity = 0.28;
+        visual.fillMaterial.color.setHex(theme.asteroidOutline);
+        visual.ringMaterial.color.setHex(theme.asteroidOutline);
+      }
+    }
+
     this.stationGroup?.position.set(snapshot.station.x, snapshot.station.y, 0);
 
     for (const gate of snapshot.gates) {
@@ -299,6 +328,7 @@ export class GameRenderer {
     this.sectorRoot.add(this.stationGroup);
     this.createAsteroids(sector);
     this.createGates(sector);
+    this.createHazards(sector);
   }
 
   private clearSectorRoot(): void {
@@ -320,6 +350,8 @@ export class GameRenderer {
     this.sectorRoot.clear();
     this.asteroidVisuals.clear();
     this.gateVisuals.clear();
+    this.rockVisuals.clear();
+    this.stormVisuals.clear();
     this.stationGroup = null;
   }
 
@@ -447,6 +479,112 @@ export class GameRenderer {
       group.position.set(gate.x, gate.y, 0.3);
       this.sectorRoot.add(group);
       this.gateVisuals.set(gate.id, { group, material });
+    }
+  }
+
+  private createHazards(sector: SectorDef): void {
+    for (const rock of sector.hazards.driftingRocks) {
+      const random = mulberry32(hashString(rock.id) + 77);
+      const points: Array<{ x: number; y: number }> = [];
+      const vertexCount = 8;
+      for (let index = 0; index < vertexCount; index += 1) {
+        const angle = (index / vertexCount) * Math.PI * 2;
+        const radiusScale = 0.8 + random() * 0.22;
+        points.push({
+          x: Math.cos(angle) * rock.radius * radiusScale,
+          y: Math.sin(angle) * rock.radius * radiusScale,
+        });
+      }
+      const group = new THREE.Group();
+      const fill = new THREE.Mesh(
+        polygonGeometry(points),
+        new THREE.MeshBasicMaterial({ color: 0x5c3a33 }),
+      );
+      const outline = new THREE.LineLoop(
+        loopGeometry(points),
+        new THREE.LineBasicMaterial({ color: 0xe89a6c }),
+      );
+      group.add(fill, outline);
+      group.position.set(rock.x, rock.y, 0);
+      this.sectorRoot.add(group);
+      this.rockVisuals.set(rock.id, group);
+    }
+
+    for (const field of sector.hazards.debrisFields) {
+      const group = new THREE.Group();
+      const fill = new THREE.Mesh(
+        new THREE.CircleGeometry(field.radius, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0x8a6a44,
+          transparent: true,
+          opacity: 0.07,
+          depthWrite: false,
+        }),
+      );
+      const ring = new THREE.LineLoop(
+        loopGeometry(circlePoints(field.radius, 40)),
+        new THREE.LineBasicMaterial({
+          color: 0xc49a6c,
+          transparent: true,
+          opacity: 0.55,
+        }),
+      );
+      const random = mulberry32(hashString(field.id) + 311);
+      const markCount = 30;
+      const positions = new Float32Array(markCount * 3);
+      for (let index = 0; index < markCount; index += 1) {
+        const angle = random() * Math.PI * 2;
+        const distance = Math.sqrt(random()) * field.radius * 0.92;
+        positions[index * 3] = Math.cos(angle) * distance;
+        positions[index * 3 + 1] = Math.sin(angle) * distance;
+        positions[index * 3 + 2] = 0.5;
+      }
+      const markGeometry = new THREE.BufferGeometry();
+      markGeometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(positions, 3),
+      );
+      const marks = new THREE.Points(
+        markGeometry,
+        new THREE.PointsMaterial({
+          color: 0xd9b88c,
+          size: 3,
+          sizeAttenuation: false,
+          transparent: true,
+          opacity: 0.7,
+          depthWrite: false,
+        }),
+      );
+      group.add(fill, ring, marks);
+      group.position.set(field.x, field.y, 0);
+      this.sectorRoot.add(group);
+    }
+
+    for (const storm of sector.hazards.ionStorms) {
+      const group = new THREE.Group();
+      const fillMaterial = new THREE.MeshBasicMaterial({
+        color: sector.theme.asteroidOutline,
+        transparent: true,
+        opacity: 0.035,
+        depthWrite: false,
+      });
+      const fill = new THREE.Mesh(
+        new THREE.CircleGeometry(storm.radius, 40),
+        fillMaterial,
+      );
+      const ringMaterial = new THREE.LineBasicMaterial({
+        color: sector.theme.asteroidOutline,
+        transparent: true,
+        opacity: 0.28,
+      });
+      const ring = new THREE.LineLoop(
+        loopGeometry(circlePoints(storm.radius, 44)),
+        ringMaterial,
+      );
+      group.add(fill, ring);
+      group.position.set(storm.x, storm.y, 0);
+      this.sectorRoot.add(group);
+      this.stormVisuals.set(storm.id, { fillMaterial, ringMaterial });
     }
   }
 
