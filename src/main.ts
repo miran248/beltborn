@@ -32,6 +32,14 @@ const hud = new Hud(config, {
   onUndock: () => {
     sim.undock();
   },
+  onRefine: (recipeId) => {
+    audio.playSfx('ui-click');
+    sim.refine(recipeId);
+  },
+  onRepair: () => {
+    audio.playSfx('ui-click');
+    sim.repairHull();
+  },
 });
 mountAudioSettingsView(document.getElementById('hud') ?? document.body, audio);
 sim.startStory();
@@ -69,6 +77,12 @@ function frame(now: number): void {
     nextGamepadUnlockAttempt = now + 1000;
     void audio.unlock();
   }
+  hud.handleMenuEdges({
+    up: sampled.menuUp === true,
+    down: sampled.menuDown === true,
+    confirm: sampled.menuConfirm === true,
+  });
+  input.menuConsumed();
   accumulator += elapsed;
 
   let stepped = false;
@@ -88,6 +102,8 @@ function frame(now: number): void {
   const presentationFrame = derivePresentationFrame(previousSnapshot, snapshot, frameOptions);
   previousSnapshot = snapshot;
 
+  input.setDocked(snapshot.docked);
+  input.setBlockingDialogue(snapshot.story?.blockingDialogue === true);
   renderer.render(snapshot, presentationFrame);
   audio.applyFrame(presentationFrame);
   audio.setMusic(musicTrackForChapter(snapshot.chapter));

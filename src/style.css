@@ -86,6 +86,16 @@ body {
   background: var(--amber);
 }
 
+.hud-chip-hull {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+
+.hud-chip-hull .hull-bar {
+  flex-basis: 100%;
+  margin-left: 0;
+}
+
 .hud-chip-sector {
   background: var(--teal);
 }
@@ -106,7 +116,24 @@ body {
   letter-spacing: 0.02em;
 }
 
-/* ---------- Prompts, hint and labels ---------- */
+.hull-bar {
+  width: 180px;
+  height: 8px;
+  margin-top: 2px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fffdf5;
+  overflow: hidden;
+}
+
+.hull-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--teal);
+  transition: width 0.12s linear;
+}
+
+/* ---------- Prompts, warnings, hint and labels ---------- */
 
 .hud-prompt {
   position: absolute;
@@ -134,6 +161,41 @@ body {
 
 .hud-gate-prompt.gate-locked {
   background: var(--coral);
+}
+
+.hud-warning {
+  position: absolute;
+  left: 50%;
+  top: 18px;
+  transform: translateX(-50%);
+  padding: 7px 16px 6px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 var(--ink);
+}
+
+.hud-notice {
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  padding: 7px 16px 6px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 4px 0 var(--ink);
 }
 
 @keyframes prompt-bob {
@@ -193,7 +255,7 @@ body {
 }
 
 .dock-panel {
-  width: min(600px, calc(100vw - 40px));
+  width: min(640px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
   border: 3px solid var(--ink);
@@ -248,14 +310,14 @@ body {
 .sell-detail {
   margin-bottom: 10px;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.5;
   color: #21314f;
-  white-space: pre-line;
 }
 
-.upgrade-list {
+.upgrade-list,
+.recipe-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -273,12 +335,14 @@ body {
   box-shadow: 0 2px 0 rgba(11, 18, 32, 0.85);
 }
 
-.upgrade-name {
+.upgrade-name,
+.recipe-name {
   font-size: 14px;
   font-weight: 800;
 }
 
-.upgrade-desc {
+.upgrade-desc,
+.recipe-desc {
   margin-top: 2px;
   color: #4a5b78;
   font-size: 12px;
@@ -293,7 +357,8 @@ body {
   white-space: nowrap;
 }
 
-.owned-badge {
+.owned-badge,
+.tier-badge {
   margin-left: 6px;
   padding: 1px 7px;
   border: 2px solid var(--ink);
@@ -304,6 +369,52 @@ body {
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+.tier-badge {
+  background: var(--amber);
+}
+
+.recipe-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 2px solid rgba(11, 18, 32, 0.85);
+  border-radius: 12px;
+  background: #fffdf5;
+  box-shadow: 0 2px 0 rgba(11, 18, 32, 0.85);
+}
+
+.recipe-detail {
+  margin-top: 3px;
+  color: #21314f;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.recipe-actions,
+.repair-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.action-reason {
+  color: #a3551f;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.repair-hull {
+  margin-bottom: 10px;
+  color: #21314f;
+  font-family: var(--font-mono);
+  font-weight: 600;
 }
 
 .dock-footer {
@@ -337,7 +448,8 @@ button:active:not(:disabled) {
   box-shadow: 0 0 0 var(--ink);
 }
 
-button:focus-visible {
+button:focus-visible,
+button:focus {
   outline: 3px solid var(--teal);
   outline-offset: 2px;
 }
@@ -365,7 +477,7 @@ button:disabled {
 
 .audio-settings {
   position: absolute;
-  top: 142px;
+  top: 214px;
   left: 18px;
   display: flex;
   flex-direction: column;

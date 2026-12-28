@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AsteroidSlot, GameConfig, SectorDef } from '../simulation/types';
+import type { AsteroidSlot, GameConfig, SectorDef, SectorTheme } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
 import type { PresentationFrame } from '../presentation/cues';
 import { MODEL_ASSETS, modelAssetPath, type ModelKey } from '../presentation/assets';
@@ -23,7 +23,6 @@ import {
   ModelLibrary,
 } from './modelLibrary';
 import { EffectsSystem } from './effects';
-import { readHazardExtras, type HazardLike } from './presentationExtras';
 
 export interface ScreenPoint {
   x: number;
@@ -49,10 +48,11 @@ interface GateVisual {
   appliedUnlocked: boolean | null;
 }
 
-interface HazardVisual {
-  wrapper: THREE.Group;
+interface StormVisual {
   rings: THREE.Mesh[];
   core: THREE.Mesh;
+  ringMaterial: THREE.MeshBasicMaterial;
+  coreMaterial: THREE.MeshBasicMaterial;
 }
 
 function mulberry32(seed: number): () => number {
@@ -134,7 +134,9 @@ export class GameRenderer {
   private readonly sectorRoot = new THREE.Group();
   private readonly asteroidVisuals = new Map<number, AsteroidVisual>();
   private readonly gateVisuals = new Map<string, GateVisual>();
-  private readonly hazardVisuals = new Map<string, HazardVisual>();
+  private readonly rockVisuals = new Map<string, THREE.Group>();
+  private readonly stormVisuals = new Map<string, StormVisual>();
+  private readonly debrisFieldVisuals: THREE.Group[] = [];
   private readonly sectorDisposables: Array<{ dispose(): void }> = [];
   private currentSector: SectorDef;
   private cameraFit: CameraFit;
@@ -287,8 +289,7 @@ export class GameRenderer {
       visual.halo.rotation.z = gate.unlocked ? snapshot.time * 0.6 : 0;
     }
 
-    this.renderHazards(readHazardExtras(snapshot), snapshot.time);
-
+    this.renderHazards(snapshot, theme);
     this.effects.update(dt, snapshot.time, snapshot, frame.cues, frame.loops);
     this.renderer.render(this.scene, this.camera);
   }
@@ -356,6 +357,7 @@ export class GameRenderer {
     this.addStation(sector);
     this.addAsteroids(sector);
     this.addGates(sector);
+    this.addHazards(sector);
   }
 
   private clearSector(): void {
@@ -366,7 +368,9 @@ export class GameRenderer {
     this.sectorRoot.clear();
     this.asteroidVisuals.clear();
     this.gateVisuals.clear();
-    this.hazardVisuals.clear();
+    this.rockVisuals.clear();
+    this.stormVisuals.clear();
+    this.debrisFieldVisuals.length = 0;
     this.stationWrapper = null;
   }
 
@@ -430,7 +434,9 @@ export class GameRenderer {
     const centerX = width / 2;
     const centerY = height / 2;
 
-    const rimGeometry = this.track(new THREE.ShapeGeometry(roundedRectShape(width + 42, height + 42, 64)));
+    const rimGeometry = this.track(
+      new THREE.ShapeGeometry(roundedRectShape(width + 42, height + 42, 64)),
+    );
     const rimMaterial = this.track(new THREE.MeshBasicMaterial({ color: look.sectorPlateRim }));
     const rim = new THREE.Mesh(rimGeometry, rimMaterial);
     rim.position.set(centerX, centerY, -9);
@@ -459,8 +465,12 @@ export class GameRenderer {
     const borderHeight = 2.4;
     const borderThickness = 4;
     const borderZ = 0.8;
-    const horizontalGeometry = this.track(new THREE.BoxGeometry(width, borderThickness, borderHeight));
-    const verticalGeometry = this.track(new THREE.BoxGeometry(borderThickness, height, borderHeight));
+    const horizontalGeometry = this.track(
+      new THREE.BoxGeometry(width, borderThickness, borderHeight),
+    );
+    const verticalGeometry = this.track(
+      new THREE.BoxGeometry(borderThickness, height, borderHeight),
+    );
     for (const side of [-1, 1]) {
       const horizontalEdge = new THREE.Mesh(horizontalGeometry, borderMaterial);
       horizontalEdge.position.set(centerX, centerY + side * (height / 2), borderZ);
@@ -654,9 +664,7 @@ export class GameRenderer {
       const haloMaterial = new THREE.MeshBasicMaterial({
         color: theme.gateLockedColor,
       });
-      const haloGeometry = this.track(
-        new THREE.TorusGeometry(gate.radius, 3.2, 4, 24),
-      );
+      const haloGeometry = this.track(new THREE.TorusGeometry(gate.radius, 3.2, 4, 24));
       const halo = new THREE.Mesh(haloGeometry, haloMaterial);
       halo.position.z = 2;
       wrapper.add(halo);
@@ -686,6 +694,153 @@ export class GameRenderer {
     }
   }
 
+  private addHazards(sector: SectorDef): void {
+    const look = this.config.presentation.look;
+    const theme = sector.theme;
+    const style = {
+      gradientMap: this.gradientMap,
+      inkColor: this.inkColor,
+      inkThickness: look.inkThickness,
+    };
+    const rockColor = new THREE.Color(theme.asteroidFill).lerp(new THREE.Color('#b0503a'), 0.35);
+
+    for (const rock of sector.hazards.driftingRocks) {
+      const wrapper = new THREE.Group();
+      const fallback = createFallbackAsteroid(
+        rock.radius,
+        hashString(rock.id) % 1000,
+        style,
+        rockColor,
+      );
+      wrapper.add(fallback.group);
+      wrapper.position.set(rock.x, rock.y, 0);
+      this.sectorRoot.add(wrapper);
+      this.rockVisuals.set(rock.id, wrapper);
+    }
+
+    for (const field of sector.hazards.debrisFields) {
+      const group = new THREE.Group();
+      const ringMaterial = new THREE.MeshBasicMaterial({
+        color: look.hazardDebris,
+        transparent: true,
+        opacity: 0.55,
+      });
+      const ringGeometry = this.track(new THREE.TorusGeometry(field.radius, 2.2, 4, 28));
+      const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+      ring.position.z = 1.4;
+      group.add(ring);
+
+      const disc = new THREE.Mesh(
+        this.track(new THREE.CircleGeometry(field.radius * 0.94, 28)),
+        this.track(
+          new THREE.MeshBasicMaterial({
+            color: look.hazardDebris,
+            transparent: true,
+            opacity: 0.09,
+            depthWrite: false,
+          }),
+        ),
+      );
+      disc.position.z = 0.5;
+      group.add(disc);
+
+      const random = mulberry32(hashString(field.id) + 311);
+      const markCount = 26;
+      const shardGeometry = this.track(new THREE.OctahedronGeometry(2.4, 0));
+      const shardMaterial = this.track(
+        new THREE.MeshBasicMaterial({ color: look.hazardDebris }),
+      );
+      const shards = new THREE.InstancedMesh(shardGeometry, shardMaterial, markCount);
+      const dummy = new THREE.Object3D();
+      for (let index = 0; index < markCount; index += 1) {
+        const angle = random() * Math.PI * 2;
+        const distance = Math.sqrt(random()) * field.radius * 0.9;
+        dummy.position.set(
+          Math.cos(angle) * distance,
+          Math.sin(angle) * distance,
+          1.6 + random() * 1.4,
+        );
+        dummy.rotation.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
+        dummy.scale.setScalar(0.6 + random() * 0.8);
+        dummy.updateMatrix();
+        shards.setMatrixAt(index, dummy.matrix);
+      }
+      shards.instanceMatrix.needsUpdate = true;
+      group.add(shards);
+      group.position.set(field.x, field.y, 0);
+      this.sectorRoot.add(group);
+      this.debrisFieldVisuals.push(group);
+    }
+
+    for (const storm of sector.hazards.ionStorms) {
+      const group = new THREE.Group();
+      const ringMaterial = new THREE.MeshBasicMaterial({
+        color: theme.asteroidOutline,
+        transparent: true,
+        opacity: 0.28,
+      });
+      const ringGeometry = this.track(new THREE.TorusGeometry(storm.radius, 2.6, 4, 30));
+      const rings: THREE.Mesh[] = [];
+      for (let index = 0; index < 2; index += 1) {
+        const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+        ring.position.z = 2 + index * 12;
+        ring.rotation.z = index * 0.8;
+        group.add(ring);
+        rings.push(ring);
+      }
+      const coreMaterial = new THREE.MeshBasicMaterial({
+        color: theme.asteroidOutline,
+        transparent: true,
+        opacity: 0.04,
+        depthWrite: false,
+      });
+      const core = new THREE.Mesh(
+        this.track(new THREE.CircleGeometry(storm.radius * 0.85, 24)),
+        coreMaterial,
+      );
+      core.position.z = 0.6;
+      group.add(core);
+      group.position.set(storm.x, storm.y, 0);
+      this.sectorRoot.add(group);
+      this.stormVisuals.set(storm.id, { rings, core, ringMaterial, coreMaterial });
+    }
+  }
+
+  private renderHazards(snapshot: SimSnapshot, theme: SectorTheme): void {
+    const look = this.config.presentation.look;
+    const time = snapshot.time;
+    for (const rock of snapshot.hazards.driftingRocks) {
+      const visual = this.rockVisuals.get(rock.id);
+      if (visual) visual.position.set(rock.x, rock.y, 0);
+    }
+    for (const field of this.debrisFieldVisuals) {
+      field.rotation.z = time * 0.08;
+    }
+    for (const storm of snapshot.hazards.ionStorms) {
+      const visual = this.stormVisuals.get(storm.id);
+      if (!visual) continue;
+      if (storm.active) {
+        const phase = hashString(storm.id) % 7;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 5 + phase);
+        visual.ringMaterial.color.set(look.hazardStorm);
+        visual.coreMaterial.color.set(look.hazardStorm);
+        visual.ringMaterial.opacity = 0.7 + 0.25 * pulse;
+        visual.coreMaterial.opacity = 0.14 + 0.1 * pulse;
+        visual.rings.forEach((ring, index) => {
+          ring.rotation.z = time * (index === 0 ? 0.5 : -0.8);
+          ring.scale.setScalar(1 + 0.05 * Math.sin(time * 2.5 + index * 1.7));
+        });
+        visual.core.rotation.z = time * 0.25;
+      } else {
+        visual.ringMaterial.color.setHex(theme.asteroidOutline);
+        visual.coreMaterial.color.setHex(theme.asteroidOutline);
+        visual.ringMaterial.opacity = 0.28;
+        visual.coreMaterial.opacity = 0.04;
+        visual.rings.forEach((ring) => ring.scale.setScalar(1));
+      }
+    }
+  }
+
   private loadShipModel(): void {
     const look = this.config.presentation.look;
     void this.library.load('ship').then((template) => {
@@ -702,61 +857,5 @@ export class GameRenderer {
       this.scene.add(this.shipRoot);
       this.effects.attachShip(this.shipRoot);
     });
-  }
-
-  private renderHazards(hazards: readonly HazardLike[], time: number): void {
-    const look = this.config.presentation.look;
-    const seen = new Set<string>();
-    for (const hazard of hazards) {
-      const key = String(hazard.id);
-      seen.add(key);
-      let visual = this.hazardVisuals.get(key);
-      if (!visual) {
-        const wrapper = new THREE.Group();
-        const rings: THREE.Mesh[] = [];
-        const ringColor = hazard.kind === 'debris' ? look.hazardDebris : look.hazardStorm;
-        const ringMaterial = new THREE.MeshBasicMaterial({
-          color: ringColor,
-          transparent: true,
-          opacity: 0.5,
-        });
-        const ringGeometry = this.track(new THREE.TorusGeometry(hazard.radius, 2.4, 4, 28));
-        for (let index = 0; index < 2; index += 1) {
-          const ring = new THREE.Mesh(ringGeometry, ringMaterial);
-          ring.position.z = 2 + index * 10;
-          ring.rotation.z = index * 0.8;
-          wrapper.add(ring);
-          rings.push(ring);
-        }
-        const core = new THREE.Mesh(
-          this.track(new THREE.CircleGeometry(hazard.radius * 0.82, 20)),
-          new THREE.MeshBasicMaterial({
-            color: ringColor,
-            transparent: true,
-            opacity: 0.16,
-            depthWrite: false,
-          }),
-        );
-        core.position.z = 0.6;
-        wrapper.add(core);
-        wrapper.position.set(hazard.x, hazard.y, 0);
-        this.sectorRoot.add(wrapper);
-        visual = { wrapper, rings, core };
-        this.hazardVisuals.set(key, visual);
-      }
-      visual.wrapper.visible = true;
-      visual.wrapper.position.set(hazard.x, hazard.y, 0);
-      visual.rings.forEach((ring, index) => {
-        ring.rotation.z = time * (index === 0 ? 0.5 : -0.8);
-        const pulse = 1 + 0.05 * Math.sin(time * 2.5 + index * 1.7);
-        ring.scale.setScalar(pulse);
-      });
-      visual.core.rotation.z = time * 0.25;
-    }
-    for (const [key, visual] of this.hazardVisuals) {
-      if (!seen.has(key)) {
-        visual.wrapper.visible = false;
-      }
-    }
   }
 }

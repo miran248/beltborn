@@ -19,6 +19,76 @@ export interface OreType {
   pricePerUnit: number;
 }
 
+/** A crafted good made at the station refinery and sellable alongside ore. */
+export interface CommodityDef {
+  id: string;
+  name: string;
+  pricePerUnit: number;
+  /** Optional story/mission item id when the story vocabulary names it differently. */
+  storyItemId?: string;
+}
+
+export type RecipeIngredient =
+  | { kind: 'any-ore'; count: number }
+  | { kind: 'item'; itemId: string; count: number };
+
+export interface RecipeOutput {
+  itemId: string;
+  count: number;
+}
+
+export interface RecipeDef {
+  id: string;
+  name: string;
+  description: string;
+  tier: number;
+  ingredients: RecipeIngredient[];
+  output: RecipeOutput;
+  creditFee: number;
+}
+
+export interface DriftingRockDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  vx: number;
+  vy: number;
+  damage: number;
+}
+
+export interface DebrisFieldDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+}
+
+export interface IonStormDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+  activeDuration: number;
+  calmDuration: number;
+  phaseOffset: number;
+}
+
+export interface HazardsConfig {
+  driftingRocks: DriftingRockDef[];
+  debrisFields: DebrisFieldDef[];
+  ionStorms: IonStormDef[];
+}
+
+export interface HullConfig {
+  max: number;
+  repairCostPerUnit: number;
+  towCargoLossFraction: number;
+  towRestoredHullFraction: number;
+}
+
 export interface UpgradeDef {
   id: string;
   kind: UpgradeKind;
@@ -88,6 +158,7 @@ export interface SectorDef {
   station: StationDef;
   asteroids: AsteroidFieldDef;
   gates: GateDef[];
+  hazards: HazardsConfig;
   theme: SectorTheme;
 }
 
@@ -181,10 +252,13 @@ export interface GameConfig {
     capacity: number;
   };
   oreTypes: OreType[];
+  goods: CommodityDef[];
+  recipes: RecipeDef[];
   economy: {
     startingCredits: number;
   };
   upgrades: UpgradeDef[];
+  hull: HullConfig;
   input: {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
