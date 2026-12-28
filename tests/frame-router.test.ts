@@ -578,4 +578,94 @@ describe('frame input routing: skill tree modal', () => {
       'confirm',
     ]);
   });
+
+  it('opens the skill tree over an open mission log and swallows the rest of that frame', () => {
+    const logOpenStates: FrameRouteState[] = [
+      { screen: 'playing', docked: false, missionLogOpen: true },
+      { screen: 'playing', docked: true, missionLogOpen: true },
+      { screen: 'playing', docked: true, missionLogOpen: true, blockingDialogue: true },
+    ];
+    for (const state of logOpenStates) {
+      expect(
+        route(state, {
+          uiActions: ['toggle-skill-tree', 'confirm', 'back', 'toggle-log'],
+          interactPressed: true,
+          cancelPressed: true,
+        }),
+      ).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+        skillTreeAction: 'toggle',
+        skillTreeActions: [],
+      });
+    }
+  });
+
+  it('closes only the skill tree on back/cancel while the mission log stays open underneath', () => {
+    const overLog: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      missionLogOpen: true,
+      skillTreeOpen: true,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { uiActions: ['back'] as UiAction[], cancelPressed: true },
+      { cancelPressed: true },
+      { uiActions: ['toggle-skill-tree'] as UiAction[] },
+    ]) {
+      expect(route(overLog, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+        skillTreeAction: 'close',
+        skillTreeActions: [],
+      });
+    }
+  });
+
+  it('closes the still-open mission log on the next back after the skill tree closed', () => {
+    const overLog: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      missionLogOpen: true,
+      skillTreeOpen: true,
+    };
+    const closedTree = route(overLog, { uiActions: ['back'] });
+    expect(closedTree.skillTreeAction).toBe('close');
+    expect(closedTree.logAction).toBeNull();
+
+    const logStillOpen: FrameRouteState = {
+      ...overLog,
+      skillTreeOpen: false,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { cancelPressed: true },
+    ]) {
+      expect(route(logStillOpen, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: 'close',
+        skillTreeAction: null,
+        skillTreeActions: [],
+      });
+    }
+    // A third back with the log now closed and flying pauses instead of closing anything else.
+    const logClosedFlying: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      missionLogOpen: false,
+    };
+    expect(route(logClosedFlying, { uiActions: ['back'] }).shellEvents).toEqual([
+      { type: 'back' },
+    ]);
+  });
 });

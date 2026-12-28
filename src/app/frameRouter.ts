@@ -91,7 +91,8 @@ const SKILL_TREE_NAV_ACTIONS: readonly UiAction[] = [
  *   no undock, no dock menu, no dialogue advance).
  * - The mission log is the next play overlay: while it is open, toggle/back/cancel close
  *   it via `logAction` and every other input is swallowed (no pause, no undock, no dock
- *   menu, no dialogue advance). While it is closed, toggle-log opens it and swallows the
+ *   menu, no dialogue advance), except the skill tree toggle which still opens the
+ *   skill tree above it. While it is closed, toggle-log opens it and swallows the
  *   rest of that frame's routing.
  * - Playing with a blocking story dialogue: interact (and Enter/Space/A confirm) advances
  *   the dialogue through the simulation even while docked; dock menu actions, cancel and
@@ -137,24 +138,22 @@ export function routeFrameInput(
     return emptyRoute(null, null, skillTreeActions);
   }
 
-  if (state.blockingDialogue) {
-    if (missionLogOpen) {
-      return emptyRoute(closesLog ? 'close' : null);
-    }
-    if (togglesSkillTree) return emptyRoute(null, 'toggle');
-    return {
-      ...emptyRoute(),
-      simInteract:
-        input.interactPressed || input.uiActions.includes('confirm'),
-    };
+  // The skill tree is the topmost play modal, so its toggle opens it even while
+  // the mission log or a blocking dialogue is up, swallowing the rest of the frame.
+  if (togglesSkillTree) {
+    return emptyRoute(null, 'toggle');
   }
 
   if (missionLogOpen) {
     return emptyRoute(closesLog ? 'close' : null);
   }
 
-  if (togglesSkillTree) {
-    return emptyRoute(null, 'toggle');
+  if (state.blockingDialogue) {
+    return {
+      ...emptyRoute(),
+      simInteract:
+        input.interactPressed || input.uiActions.includes('confirm'),
+    };
   }
 
   if (togglesLog) {
