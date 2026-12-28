@@ -2,7 +2,7 @@
 
 Single-player, top-down 2D space mining and trading game built with Vite, strict TypeScript and Three.js, using an orthographic camera and generated placeholder vector geometry (no external assets, no audio).
 
-You pilot an old ship in one fixed 2000×1200 sector: fly around, mine asteroids with a hold-to-beam tool, carry ore to the belt station, sell it for credits, buy one ship upgrade and one tool upgrade, then head back out to mine. State lives in memory only, so reloading resets the run.
+You pilot an old ship in one fixed 2000×1200 sector: fly around, mine asteroids with a hold-to-beam tool, carry ore to the belt station, sell it or refine it into crafted goods, buy upgrades and hull repairs, then head back out to mine — while drifting rocks, a debris field and a cycling ion storm wear down your hull. Hull at 0 tows you back to the station losing a share of your cargo. State lives in memory only, so reloading resets the run.
 
 ## Commands
 
@@ -16,23 +16,40 @@ npm test       # run headless Vitest simulation tests
 ## Controls
 
 - **Keyboard + mouse:** `WASD` thrust relative to the ship's facing (`W` forward, `S` back, `A`/`D` strafe) · mouse aim · hold left mouse button to mine · `E` dock/undock · `Esc` close dock overlay
-- **Gamepad (standard mapping):** left stick thrust relative to the ship's facing · right stick aim · hold `RT` to mine · `A` dock/undock · `B` close dock overlay
+- **Gamepad (standard mapping):** left stick thrust relative to the ship's facing · right stick aim · hold `RT` to mine · `A` dock/undock while flying · `B` close dock overlay while docked
 
-In both layouts aiming sets the ship's facing and the aim reticle sits in front of the ship's nose; thrust stays relative to the nose. The active layout switches immediately to the last device you used, and the HUD hint line updates to match.
+In both layouts aiming sets the ship's facing and the aim reticle sits in front of the ship's nose; thrust stays relative to the nose. The active layout switches immediately to the last device you used, and the HUD hint line updates to match; while the dock overlay is open it shows `Arrows select · Enter confirm · E/Esc undock` (keyboard) or `D-pad select · A confirm · B undock` (gamepad) instead of the flight hints.
+
+### Dock overlay navigation
+
+- **Mouse:** click any button (native `Tab` focus still works).
+- **Keyboard:** `ArrowUp` / `ArrowDown` move focus across enabled dock buttons, `Enter` / `Space` activate the focused button; `E`/`Esc` still undock/close.
+- **Gamepad:** D-pad up/down or left-stick vertical edges move focus, `A` activates the focused button while docked, `B` backs out/undocks.
 
 ## Gameplay
 
 - The camera is fixed: it fits the whole sector (plus view padding) to the window and never scrolls or zooms.
 - The belt station sits near the middle of the sector with 11 asteroids in a loose ring around it; the ship spawns beside the station and is stopped by the sector boundary.
 - Hold the mining beam while an asteroid is inside range and the beam arc to drain its ore into cargo. Each asteroid holds 10 ore units and vanishes when depleted, respawning in its slot after 10 seconds.
-- Cargo starts at 20 units; mining pauses when cargo is full. Dock at the station to open the overlay: sell all ore at 5 credits per unit, buy the ship upgrade "Expanded hold" (+20 cargo capacity, 60 credits) and the tool upgrade "Improved mining laser" (×2 mining rate, 40 credits), or undock. The simulation pauses while docked.
-- All tunable values (sector size, view padding, ship physics, asteroid layout, mining stats, cargo capacity, prices, upgrade costs/effects, dock radius, respawn delay, input thresholds) live in `src/config.ts`.
+- Cargo starts at 20 units and holds both ore and crafted goods; mining pauses when cargo is full. Dock at the station to open the overlay and the simulation pauses:
+  - **Sell all:** sells every ore type and crafted good at its own price (default Raw ore: 5 credits per unit; Refined ingot 18, Alloy 90, Catalyst 80, Hull panel 130).
+  - **Refine:** tier 1 Refined ingot = 2 raw ore of any ore type (2-credit fee); tier 2 Alloy = 3 ingots (4-credit fee), Catalyst = 2 ingots + 1 raw ore (3-credit fee), Hull panel = 4 ingots (5-credit fee). Refining is instant, consumes cargo ingredients and adds the output to cargo. Buttons are disabled with a reason when ingredients, credits or cargo space are missing.
+  - **Hull repair:** repairs hull to max for 1 credit per missing hull point.
+  - **Upgrades:** the one-time ship upgrade "Expanded hold" (+20 cargo capacity, 60 credits) and tool upgrade "Improved mining laser" (×2 mining rate, 40 credits).
+  - **Undock:** resumes the simulation.
+- Hazards in the home sector:
+  - **Drifting rocks** drift slowly across the sector, bounce off the boundary and deal impact damage once when they collide with the ship.
+  - The **debris field** damages the hull per second while the ship's center is inside it.
+  - The **ion storm** cycles between active and calm phases and only damages while active and inside.
+  - The HUD warns while the ship is in a damaging hazard.
+- Hull starts at 100. If it reaches 0 the ship is disabled and towed to a berth by the belt station, losing 25% (rounded up per stack) of each cargo item, with hull restored to 25, docked and ready to repair or undock — there is no game over.
+- All tunable values (sector size, view padding, ship physics, asteroid layout, mining stats, cargo capacity, ore types and prices, goods and recipes, hull and tow settings, per-sector hazards, upgrade costs/effects, dock radius, respawn delay, input thresholds) live in `src/config.ts`.
 
 ## Layout
 
-- `src/simulation/` — pure fixed-timestep logic and snapshot types (no Three.js or DOM imports)
-- `src/input/` — keyboard/mouse and gamepad adapter
-- `src/render/` — Three.js orthographic renderer
-- `src/ui/` — DOM HUD and dock overlay
-- `tests/` — headless Vitest suites for input-mode switching, mining/cargo/respawn, economy/upgrades, docking and flight
+- `src/simulation/` — pure fixed-timestep logic and snapshot types (no Three.js or DOM imports): `simulation.ts`, `types.ts`, `inputMode.ts`, `refining.ts` (pure refine check, pricing and sale summaries) and `hazards.ts` (pure ion-storm cycle, repair and tow helpers)
+- `src/input/` — keyboard/mouse and gamepad adapter, including dock-overlay menu edges
+- `src/render/` — Three.js orthographic renderer, including drifting rocks, debris fields and ion storms
+- `src/ui/` — DOM HUD (credits, cargo, hull, warnings, tow notice) and dock overlay (Sell, Refine, Hull repair, Upgrades, Undock)
+- `tests/` — headless Vitest suites for input-mode switching, mining/cargo/respawn, economy/upgrades, docking, flight, refining/pricing, hazards and repair/tow
 - `AGENTS.md` — project rules, structure and vocabulary

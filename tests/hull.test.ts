@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultConfig } from '../src/config';
+import { Simulation } from '../src/simulation/simulation';
+import { computeTowCargoLoss, restoredHull } from '../src/simulation/hazards';
+import { input } from './helpers';
+
+const DT = 1 / 60;
+
+function stationConfig(credits = 100) {
+  const config = createDefaultConfig();
+  config.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
+  config.asteroids.slots = [];
+  config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+  config.ship.spawn = { x: 950, y: 600 };
+  config.economy.startingCredits = credits;
+  return config;
+}
+
+function damageAndDock(config: ReturnType<typeof stationConfig>): Simulation {
+  // Debris field around the station damages the parked ship before docking.
+  config.hazards.debrisFields = [
+    { id: 'field', x: 1000, y: 600, radius: 200, damagePerSecond: 600 },
+  ];
+  const sim = new Simulation(config);
+  for (let i = 0; i < 2; i += 1) sim.tick(input(), DT);
+  sim.tick(input({ interactPressed: true }), DT);
+  expect(sim.getSnapshot().docked).toBe(true);
+  return sim;
+}
+
+describe('station hull repair', () => {
+  it('repairs hull to max for credits at the configured rate', () => {
+    const config = stationConfig(100);
+    const sim = damageAndDock(config);
+    const before = sim.getSnapshot();
+    expect(before.hull.value).toBeLessThan(before.hull.max);
+    const missing = before.hull.max - before.hull.value;
+    const expectedCost = Math.ceil(missing * config.hull.repairCostPerUnit);
+
+    const result = sim.repairHull();
+    expect(result).toEqual({ ok: true, repaired: missing, cost: expectedCost });
+    const after = sim.getSnapshot();
+    expect(after.hull.value).toBe(config.hull.max);
+    expect(after.credits).toBe(100 - expectedCost);
+
+    expect(sim.repairHull()).toEqual({ ok: false, reason: 'hull-full' });
+    expect(sim.getSnapshot().credits).toBe(100 - expectedCost);
+  });
+
+  it('rejects repair when not docked or credits are insufficient', () => {
+    const undocked = new Simulation(stationConfig(100));
+    expect(undocked.repairHull()).toEqual({ ok: false, reason: 'not-docked' });
+
+    const broke = damageAndDock(stationConfig(5));
+    const before = broke.getSnapshot();
+    expect(before.hull.value).toBeLessThan(before.hull.max);
+    expect(broke.repairHull()).toEqual({
+      ok: false,
+      reason: 'insufficient-credits',
+    });
+    const after = broke.getSnapshot();
+    expect(after.hull.value).toBe(before.hull.value);
+    expect(after.credits).toBe(5);
+  });
+});
+
+describe('tow on hull breach', () => {
+  function towConfig() {
+    const config = createDefaultConfig();
+    config.hazards = {
+      driftingRocks: [],
+      debrisFields: [
+        { id: 'trap', x: 820, y: 400, radius: 120, damagePerSecond: 6000 },
+      ],
+      ionStorms: [],
+    };
+    config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    config.ship.spawn = { x: 820, y: 600 };
+    config.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
+    config.economy.startingCredits = 100;
+    return config;
+  }
+
+  it('tows the ship to the home station, loses a cargo share and lets the run continue', () => {
+    const config = towConfig();
+    const sim = new Simulation(config);
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 700, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 400; i += 1) {
+      if (sim.getSnapshot().cargo.used >= 10) break;
+      sim.tick(mining, DT);
+    }
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.cargo.units['ore']).toBe(10);
+    expect(snapshot.hull.value).toBe(100);
+
+    const up = input({ thrust: { x: 0, y: -1 }, aimDirection: { x: 0, y: -1 } });
+    for (let i = 0; i < 300; i += 1) {
+      sim.tick(up, DT);
+      snapshot = sim.getSnapshot();
+      if (snapshot.towCount > 0) break;
+    }
+
+    expect(snapshot.towCount).toBe(1);
+    expect(snapshot.docked).toBe(true);
+    expect(snapshot.canDock).toBe(true);
+    expect(snapshot.hull).toEqual({ value: 25, max: 100 });
+    expect(snapshot.cargo.units['ore']).toBe(7);
+    expect(snapshot.cargo.used).toBe(7);
+    expect(snapshot.lastTowCargoLost).toEqual({ ore: 3 });
+    expect(snapshot.ship.vx).toBe(0);
+    expect(snapshot.ship.vy).toBe(0);
+    expect(snapshot.beam.active).toBe(false);
+    const berthDistance = Math.hypot(
+      snapshot.ship.x - config.station.x,
+      snapshot.ship.y - config.station.y,
+    );
+    expect(berthDistance).toBeLessThanOrEqual(config.station.dockRadius);
+
+    // Towed ship is docked at home, so it can repair right away.
+    expect(sim.repairHull()).toEqual({ ok: true, repaired: 75, cost: 75 });
+    snapshot = sim.getSnapshot();
+    expect(snapshot.hull.value).toBe(100);
+    expect(snapshot.credits).toBe(25);
+
+    // No game over: undock and fly on.
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(false);
+    const undockedX = sim.getSnapshot().ship.x;
+    for (let i = 0; i < 30; i += 1) {
+      sim.tick(input({ thrust: { x: 1, y: 0 } }), DT);
+    }
+    snapshot = sim.getSnapshot();
+    expect(snapshot.ship.x).toBeGreaterThan(undockedX);
+    expect(snapshot.hull.value).toBe(100);
+    expect(snapshot.towCount).toBe(1);
+  });
+
+  it('computes the tow cargo share per item stack and rounds restored hull up', () => {
+    expect(
+      computeTowCargoLoss({ ore: 5, rimstone: 1, 'refined-ingot': 4 }, 0.25),
+    ).toEqual({
+      lost: { ore: 2, rimstone: 1, 'refined-ingot': 1 },
+      remaining: { ore: 3, rimstone: 0, 'refined-ingot': 3 },
+    });
+    expect(computeTowCargoLoss({ ore: 5, alloy: 2 }, 0)).toEqual({
+      lost: {},
+      remaining: { ore: 5, alloy: 2 },
+    });
+    expect(computeTowCargoLoss({ ore: 4 }, 1)).toEqual({
+      lost: { ore: 4 },
+      remaining: { ore: 0 },
+    });
+
+    const config = createDefaultConfig();
+    expect(restoredHull(config.hull)).toBe(25);
+    expect(
+      restoredHull({ ...config.hull, max: 33, towRestoredHullFraction: 0.25 }),
+    ).toBe(9);
+    expect(
+      restoredHull({ ...config.hull, towRestoredHullFraction: 0 }),
+    ).toBe(1);
+  });
+});
