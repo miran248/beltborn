@@ -11,6 +11,7 @@ import type {
   SectorTheme,
 } from './simulation/types';
 import type { StoryConfig } from './simulation/story';
+import { PORTRAIT_ASSETS, assetUrl } from './presentation/assets';
 
 function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
   return slots.map((slot) => ({ ...slot }));
@@ -762,9 +763,13 @@ function createSectors(): SectorDef[] {
 function createStoryConfig(): StoryConfig {
   return {
     speakers: [
-      { id: 'nine', name: 'Nine', portrait: '/portraits/nine.png' },
-      { id: 'marrow', name: 'Marrow', portrait: '/portraits/marrow.png' },
-      { id: 'vess', name: 'Vess', portrait: '/portraits/vess.png' },
+      // Speaker portraits come from the asset manifest and resolve against the
+      // Vite base (e.g. /portraits/... locally, /beltborn/portraits/... on Pages).
+      ...PORTRAIT_ASSETS.map((portrait) => ({
+        id: portrait.id,
+        name: portrait.name,
+        portrait: assetUrl(portrait.path),
+      })),
       { id: 'log', name: "Previous owner's log" },
     ],
     gateIds: ['inner-rim', 'deep-field', 'sealed-claim'],

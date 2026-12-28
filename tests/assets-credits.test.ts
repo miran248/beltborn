@@ -176,11 +176,48 @@ describe('assets and CREDITS.md', () => {
 
   it('serves asset urls from the site root without double slashes', () => {
     for (const relativePath of ALL_ASSET_PATHS) {
-      const url = assetUrl(relativePath);
+      const url = assetUrl(relativePath, '/');
       expect(url.startsWith('/')).toBe(true);
       expect(url).not.toMatch(/\/\//);
       expect(url.endsWith(relativePath)).toBe(true);
     }
+  });
+
+  it('builds base-aware asset urls for a GitHub Pages project site', () => {
+    for (const base of ['/', '/beltborn/']) {
+      for (const relativePath of ALL_ASSET_PATHS) {
+        const url = assetUrl(relativePath, base);
+        expect(url.startsWith(base), `${base} ${relativePath}`).toBe(true);
+        expect(url, relativePath).not.toMatch(/\/\//);
+        expect(url.endsWith(relativePath), relativePath).toBe(true);
+        expect(url, relativePath).toBe(`${base}${relativePath}`);
+      }
+    }
+  });
+
+  it('normalises a base without a trailing slash and a path with a leading slash', () => {
+    expect(assetUrl('portraits/nine.png', '/beltborn')).toBe('/beltborn/portraits/nine.png');
+    expect(assetUrl('/portraits/nine.png', '/beltborn')).toBe('/beltborn/portraits/nine.png');
+    expect(assetUrl('portraits/nine.png', '/beltborn/')).toBe('/beltborn/portraits/nine.png');
+    expect(assetUrl('portraits/nine.png', '/')).toBe('/portraits/nine.png');
+    expect(assetUrl('/portraits/nine.png', '/')).toBe('/portraits/nine.png');
+    expect(assetUrl('/models/hero/ship.glb', '/beltborn')).toBe('/beltborn/models/hero/ship.glb');
+  });
+
+  it('routes story speaker portraits through the base-aware asset manifest', () => {
+    const config = createDefaultConfig();
+    for (const portrait of PORTRAIT_ASSETS) {
+      const speaker = config.story.speakers.find((candidate) => candidate.id === portrait.id);
+      expect(speaker?.portrait, portrait.id).toBe(assetUrl(portrait.path));
+      expect(speaker?.portrait?.endsWith(`portraits/${portrait.id}.png`), portrait.id).toBe(true);
+      expect(speaker?.portrait, portrait.id).toMatch(
+        new RegExp(`^(/beltborn)?/portraits/${portrait.id}\\.png$`),
+      );
+      expect(assetUrl(portrait.path, '/beltborn/')).toBe(`/beltborn/portraits/${portrait.id}.png`);
+    }
+    expect(config.story.speakers.some((speaker) => speaker.id === 'log')).toBe(true);
+    const configSource = readFileSync(join(ROOT, 'src', 'config.ts'), 'utf8');
+    expect(configSource).not.toMatch(/['"`]\/portraits\//);
   });
 });
 
