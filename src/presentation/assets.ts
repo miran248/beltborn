@@ -11,10 +11,16 @@ type EnvBase = { env?: { BASE_URL?: string } };
 
 const baseUrl = (import.meta as unknown as EnvBase).env?.BASE_URL ?? '/';
 
-export function assetUrl(relativePath: string): string {
-  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+/**
+ * Resolve an asset path from the manifest (relative to assets/) against a site
+ * base (default: Vite's BASE_URL, e.g. '/' locally or '/beltborn/' on GitHub
+ * Pages). Both sides are normalized so a base without a trailing slash and a
+ * path with a leading slash produce one clean URL with no double slashes.
+ */
+export function assetUrl(relativePath: string, base: string = baseUrl): string {
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
   const clean = relativePath.replace(/^\/+/, '');
-  return `${base}${clean}`;
+  return `${normalizedBase}${clean}`;
 }
 
 export const MODEL_ASSETS = {
