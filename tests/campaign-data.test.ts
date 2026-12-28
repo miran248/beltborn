@@ -35,11 +35,28 @@ function sectorCircles(sector: SectorDef): Circle[] {
       y: gate.y,
       radius: gate.radius,
     })),
-    ...sector.hazards.map((hazard) => ({
-      name: `hazard ${hazard.id}`,
-      x: hazard.x,
-      y: hazard.y,
-      radius: hazard.radius,
+  ];
+}
+
+function hazardCircles(sector: SectorDef): Circle[] {
+  return [
+    ...sector.hazards.driftingRocks.map((rock) => ({
+      name: `drifting rock ${rock.id}`,
+      x: rock.x,
+      y: rock.y,
+      radius: rock.radius,
+    })),
+    ...sector.hazards.debrisFields.map((field) => ({
+      name: `debris field ${field.id}`,
+      x: field.x,
+      y: field.y,
+      radius: field.radius,
+    })),
+    ...sector.hazards.ionStorms.map((storm) => ({
+      name: `ion storm ${storm.id}`,
+      x: storm.x,
+      y: storm.y,
+      radius: storm.radius,
     })),
   ];
 }
@@ -92,7 +109,9 @@ describe('campaign data model', () => {
     expect(home.asteroids.oreTypeId).toBe('ore');
     expect(home.asteroids.orePerAsteroid).toBe(10);
     expect(home.asteroids.respawnDelay).toBe(10);
-    expect(home.hazards).toEqual([]);
+    expect(home.hazards.driftingRocks.length).toBeGreaterThan(0);
+    expect(home.hazards.debrisFields.length).toBeGreaterThan(0);
+    expect(home.hazards.ionStorms.length).toBeGreaterThan(0);
     expect(config.ship.radius).toBe(12);
     expect(config.cargo.capacity).toBe(20);
   });
@@ -121,7 +140,7 @@ describe('campaign data model', () => {
     expect(returnGate?.requiredChapter).toBe(0);
   });
 
-  it('keeps stations, asteroids, gates and hazards inside bounds and non-overlapping', () => {
+  it('keeps stations, asteroids and gates inside bounds and non-overlapping', () => {
     for (const sector of config.sectors) {
       const circles = sectorCircles(sector);
       for (const circle of circles) {
@@ -146,49 +165,54 @@ describe('campaign data model', () => {
   });
 
   it('defines the four refining recipes with expected shapes', () => {
-    expect(config.craftedGoods.map((good) => [good.id, good.pricePerUnit])).toEqual([
-      ['ingot', 18],
-      ['alloy', 65],
-      ['catalyst', 70],
-      ['hull-panel', 85],
+    expect(config.goods.map((good) => [good.id, good.pricePerUnit])).toEqual([
+      ['refined-ingot', 18],
+      ['alloy', 90],
+      ['catalyst', 80],
+      ['hull-panel', 130],
     ]);
+    expect(findCraftedGood(config, 'refined-ingot')?.storyItemId).toBe('ingot');
     const recipes = new Map(config.recipes.map((recipe) => [recipe.id, recipe]));
     expect(recipes.size).toBe(4);
 
-    const ingot = recipes.get('ingot');
+    const ingot = recipes.get('refined-ingot');
     expect(ingot?.tier).toBe(1);
-    expect(ingot?.inputs).toEqual([{ category: 'ore', amount: 2 }]);
-    expect(ingot?.output).toEqual({ itemId: 'ingot', amount: 1 });
-    expect(ingot?.fee).toBe(2);
+    expect(ingot?.ingredients).toEqual([{ kind: 'any-ore', count: 2 }]);
+    expect(ingot?.output).toEqual({ itemId: 'refined-ingot', count: 1 });
+    expect(ingot?.creditFee).toBe(2);
 
     const alloy = recipes.get('alloy');
     expect(alloy?.tier).toBe(2);
-    expect(alloy?.inputs).toEqual([{ itemId: 'ingot', amount: 3 }]);
-    expect(alloy?.output).toEqual({ itemId: 'alloy', amount: 1 });
-    expect(alloy?.fee).toBe(0);
+    expect(alloy?.ingredients).toEqual([
+      { kind: 'item', itemId: 'refined-ingot', count: 3 },
+    ]);
+    expect(alloy?.output).toEqual({ itemId: 'alloy', count: 1 });
+    expect(alloy?.creditFee).toBe(4);
 
     const catalyst = recipes.get('catalyst');
     expect(catalyst?.tier).toBe(2);
-    expect(catalyst?.inputs).toEqual([
-      { itemId: 'ingot', amount: 2 },
-      { category: 'ore', amount: 1 },
+    expect(catalyst?.ingredients).toEqual([
+      { kind: 'item', itemId: 'refined-ingot', count: 2 },
+      { kind: 'any-ore', count: 1 },
     ]);
-    expect(catalyst?.output).toEqual({ itemId: 'catalyst', amount: 1 });
+    expect(catalyst?.output).toEqual({ itemId: 'catalyst', count: 1 });
 
     const panel = recipes.get('hull-panel');
     expect(panel?.tier).toBe(2);
-    expect(panel?.inputs).toEqual([{ itemId: 'ingot', amount: 4 }]);
-    expect(panel?.output).toEqual({ itemId: 'hull-panel', amount: 1 });
+    expect(panel?.ingredients).toEqual([
+      { kind: 'item', itemId: 'refined-ingot', count: 4 },
+    ]);
+    expect(panel?.output).toEqual({ itemId: 'hull-panel', count: 1 });
 
     for (const recipe of config.recipes) {
       expect(findCraftedGood(config, recipe.output.itemId)).toBeDefined();
-      expect(recipe.inputs.length).toBeGreaterThan(0);
-      for (const input of recipe.inputs) {
-        expect(input.amount).toBeGreaterThan(0);
-        if (input.itemId) {
-          expect(findCargoItem(config, input.itemId)).toBeDefined();
+      expect(recipe.ingredients.length).toBeGreaterThan(0);
+      for (const ingredient of recipe.ingredients) {
+        expect(ingredient.count).toBeGreaterThan(0);
+        if (ingredient.kind === 'item') {
+          expect(findCargoItem(config, ingredient.itemId)).toBeDefined();
         } else {
-          expect(input.category).toBe('ore');
+          expect(ingredient.kind).toBe('any-ore');
         }
       }
     }
@@ -256,16 +280,11 @@ describe('campaign data model', () => {
       );
     }
 
-    expect(config.hazards).toEqual({
-      hull: {
-        max: 100,
-        repairCostPerPoint: 2,
-        towCargoLossFraction: 0.5,
-        towHomeSectorId: 'home-belt',
-      },
-      driftingRock: { damagePerHit: 25, speed: 60, radius: 30 },
-      debrisField: { damagePerSecond: 8 },
-      ionStorm: { damagePerSecond: 6 },
+    expect(config.hull).toEqual({
+      max: 100,
+      repairCostPerUnit: 1,
+      towCargoLossFraction: 0.25,
+      towRestoredHullFraction: 0.25,
     });
 
     expect(config.story.chapters.map((chapter) => chapter.number)).toEqual([1, 2, 3]);
@@ -289,18 +308,33 @@ describe('campaign data model', () => {
   });
 
   it('keeps sector hazards inside their sector and covering all hazard kinds', () => {
-    const kinds = new Set<string>();
+    let rockCount = 0;
+    let debrisCount = 0;
+    let stormCount = 0;
     for (const sector of config.sectors) {
-      for (const hazard of sector.hazards) {
-        kinds.add(hazard.kind);
-        expect(hazard.damagePerSecond).toBeGreaterThan(0);
-        expect(hazard.x - hazard.radius).toBeGreaterThanOrEqual(0);
-        expect(hazard.y - hazard.radius).toBeGreaterThanOrEqual(0);
-        expect(hazard.x + hazard.radius).toBeLessThanOrEqual(sector.width);
-        expect(hazard.y + hazard.radius).toBeLessThanOrEqual(sector.height);
+      for (const hazard of hazardCircles(sector)) {
+        expect(hazard.x - hazard.radius, `${sector.id} ${hazard.name} left`).toBeGreaterThanOrEqual(0);
+        expect(hazard.y - hazard.radius, `${sector.id} ${hazard.name} top`).toBeGreaterThanOrEqual(0);
+        expect(hazard.x + hazard.radius, `${sector.id} ${hazard.name} right`).toBeLessThanOrEqual(sector.width);
+        expect(hazard.y + hazard.radius, `${sector.id} ${hazard.name} bottom`).toBeLessThanOrEqual(sector.height);
+      }
+      rockCount += sector.hazards.driftingRocks.length;
+      debrisCount += sector.hazards.debrisFields.length;
+      stormCount += sector.hazards.ionStorms.length;
+      for (const rock of sector.hazards.driftingRocks) {
+        expect(rock.damage).toBeGreaterThan(0);
+      }
+      for (const field of sector.hazards.debrisFields) {
+        expect(field.damagePerSecond).toBeGreaterThan(0);
+      }
+      for (const storm of sector.hazards.ionStorms) {
+        expect(storm.damagePerSecond).toBeGreaterThan(0);
+        expect(storm.activeDuration + storm.calmDuration).toBeGreaterThan(0);
       }
     }
-    expect(kinds).toEqual(new Set(['debris-field', 'ion-storm', 'drifting-rock']));
+    expect(rockCount).toBeGreaterThan(0);
+    expect(debrisCount).toBeGreaterThan(0);
+    expect(stormCount).toBeGreaterThan(0);
   });
 });
 
@@ -315,16 +349,17 @@ describe('campaign lookup helpers', () => {
 
     expect(findCargoItem(config, 'ore')?.id).toBe('ore');
     expect(findCargoItem(config, 'catalyst')?.id).toBe('catalyst');
+    expect(findCargoItem(config, 'refined-ingot')?.id).toBe('refined-ingot');
     expect(findCargoItem(config, 'missing')).toBeUndefined();
 
     expect(getItemPrice(config, 'ore')).toBe(5);
     expect(getItemPrice(config, 'voidglass')).toBe(50);
-    expect(getItemPrice(config, 'hull-panel')).toBe(85);
+    expect(getItemPrice(config, 'hull-panel')).toBe(130);
     expect(getItemPrice(config, 'missing')).toBeUndefined();
   });
 
   it('finds recipes, skill nodes, missions, sectors and gates', () => {
-    expect(findRecipe(config, 'ingot')?.fee).toBe(2);
+    expect(findRecipe(config, 'refined-ingot')?.creditFee).toBe(2);
     expect(findRecipe(config, 'missing')).toBeUndefined();
     expect(findSkillNode(config, 'expanded-hold')?.branch).toBe('ship');
     expect(findSkillNode(config, 'missing')).toBeUndefined();

@@ -1,5 +1,5 @@
 import type {
-  CraftedGoodDef,
+  CommodityDef,
   GameConfig,
   GateDef,
   OreType,
@@ -9,7 +9,7 @@ import type {
 } from './types';
 import type { MissionDef } from './story';
 
-export type CargoItemDef = OreType | CraftedGoodDef;
+export type CargoItemDef = OreType | CommodityDef;
 
 export function findOreType(config: GameConfig, id: string): OreType | undefined {
   return config.oreTypes.find((oreType) => oreType.id === id);
@@ -18,8 +18,8 @@ export function findOreType(config: GameConfig, id: string): OreType | undefined
 export function findCraftedGood(
   config: GameConfig,
   id: string,
-): CraftedGoodDef | undefined {
-  return config.craftedGoods.find((good) => good.id === id);
+): CommodityDef | undefined {
+  return config.goods.find((good) => good.id === id);
 }
 
 /** Find a cargo item definition by id across ore types and crafted goods. */

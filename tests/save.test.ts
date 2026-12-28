@@ -74,8 +74,14 @@ describe('versioned run state save round-trip', () => {
       skillPoints: 1,
       skillRanks: { 'expanded-hold': 1 },
     };
-    state.hull = { current: 70, max: 100 };
-    state.cargo = { ...state.cargo, alloy: 2, ingot: 1 };
+    state.hull = { value: 70, max: 100 };
+    state.cargo = { ...state.cargo, alloy: 2, 'refined-ingot': 1 };
+    state.towCount = 1;
+    state.lastTowCargoLost = { ore: 2 };
+    const firstRock = state.rocks[0];
+    if (!firstRock) throw new Error('missing drifting rock');
+    firstRock.x = 512.5;
+    firstRock.y = 733.25;
 
     const raw = serializeRunState(state, '2026-12-28T12:00:00.000Z');
     const envelope = JSON.parse(raw) as Record<string, unknown>;
@@ -123,7 +129,13 @@ describe('versioned run state save round-trip', () => {
       skillPoints: 1,
       nextLevelXp: 250,
     });
-    expect(snapshot.hull).toEqual({ current: 70, max: 100 });
+    expect(snapshot.hull).toEqual({ value: 70, max: 100 });
+    expect(snapshot.towCount).toBe(1);
+    expect(snapshot.lastTowCargoLost).toEqual({ ore: 2 });
+    const restoredRock = snapshot.hazards.driftingRocks.find(
+      (rock) => rock.id === firstRock.id,
+    );
+    expect(restoredRock).toMatchObject({ x: 512.5, y: 733.25 });
     expect(snapshot.objective).toBe('Deliver 2 refined ingots');
     expect(snapshot.save).toEqual({ revision: 0, lastTrigger: null });
     expect(snapshot.story?.phase).toBe('story');
@@ -549,13 +561,13 @@ describe('auto-save revision triggers', () => {
   it('sells crafted goods in cargo at their configured prices while docked', () => {
     const config = campaignConfig();
     const state = new Simulation(config).getRunState();
-    state.cargo = { alloy: 2, ingot: 1 };
+    state.cargo = { alloy: 2, 'refined-ingot': 1 };
     const sim = new Simulation(config, state);
     sim.tick(input({ interactPressed: true }), DT);
     expect(sim.getSnapshot().docked).toBe(true);
-    expect(sim.sellAll()).toEqual({ ok: true, units: 3, creditsEarned: 148 });
+    expect(sim.sellAll()).toEqual({ ok: true, units: 3, creditsEarned: 198 });
     const snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(148);
+    expect(snapshot.credits).toBe(198);
     expect(snapshot.cargo.used).toBe(0);
   });
 });

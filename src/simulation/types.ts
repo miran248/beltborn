@@ -17,26 +17,188 @@ export interface OreType {
   pricePerUnit: number;
 }
 
-export interface CraftedGoodDef {
+/** A crafted good made at the station refinery and sellable alongside ore. */
+export interface CommodityDef {
   id: string;
   name: string;
   pricePerUnit: number;
+  /** Optional story/mission item id when the story vocabulary names it differently. */
+  storyItemId?: string;
 }
 
-export interface RecipeInput {
-  itemId?: string;
-  category?: 'ore';
-  amount: number;
+export type RecipeIngredient =
+  | { kind: 'any-ore'; count: number }
+  | { kind: 'item'; itemId: string; count: number };
+
+export interface RecipeOutput {
+  itemId: string;
+  count: number;
 }
 
 export interface RecipeDef {
   id: string;
   name: string;
-  tier: 1 | 2;
-  inputs: RecipeInput[];
-  output: { itemId: string; amount: number };
-  fee: number;
   description: string;
+  tier: number;
+  ingredients: RecipeIngredient[];
+  output: RecipeOutput;
+  creditFee: number;
+}
+
+export interface DriftingRockDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  vx: number;
+  vy: number;
+  damage: number;
+}
+
+export interface DebrisFieldDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+}
+
+export interface IonStormDef {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+  activeDuration: number;
+  calmDuration: number;
+  phaseOffset: number;
+}
+
+export interface HazardsConfig {
+  driftingRocks: DriftingRockDef[];
+  debrisFields: DebrisFieldDef[];
+  ionStorms: IonStormDef[];
+}
+
+export interface HullConfig {
+  max: number;
+  repairCostPerUnit: number;
+  towCargoLossFraction: number;
+  towRestoredHullFraction: number;
+}
+
+
+export type SkillBranch = 'ship' | 'tool' | 'trade';
+
+export type SkillStat =
+  | 'cargoCapacity'
+  | 'miningRate'
+  | 'miningRange'
+  | 'miningArcDegrees'
+  | 'thrustAcceleration'
+  | 'maxSpeed'
+  | 'dragMultiplier'
+  | 'hullMax'
+  | 'damageResistance'
+  | 'sellPriceMultiplier'
+  | 'refineYieldMultiplier'
+  | 'refineFeeMultiplier'
+  | 'contractRewardMultiplier';
+
+export interface SkillNodeEffect {
+  stat: SkillStat;
+  add?: number;
+  multiplier?: number;
+}
+
+export interface SkillNodeDef {
+  id: string;
+  branch: SkillBranch;
+  name: string;
+  description: string;
+  tier: number;
+  requiredLevel: number;
+  maxRank: number;
+  costPerRank: number;
+  prerequisiteId: string | null;
+  effects: SkillNodeEffect[];
+}
+
+export interface ProgressionConfig {
+  /** Cumulative total XP needed to reach level index + 2. */
+  xpThresholds: number[];
+  /** Level a fresh run starts at. */
+  startingLevel: number;
+  skillPointsPerLevel: number;
+  skillPointsAtStart: number;
+  miningXpPerUnit: number;
+  craftingXpPerRecipe: number;
+  respecBaseCost: number;
+  respecCostPerSpentPoint: number;
+}
+
+export interface ShipState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+}
+
+export interface AsteroidRunState {
+  id: number;
+  active: boolean;
+  integrity: number;
+  respawnTimer: number;
+  flashTimer: number;
+}
+
+export interface ProgressionState {
+  xp: number;
+  level: number;
+  skillPoints: number;
+  skillRanks: Record<string, number>;
+}
+
+export interface HullState {
+  value: number;
+  max: number;
+}
+
+export interface RockRunState {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface RunState {
+  sectorId: string;
+  time: number;
+  ship: ShipState;
+  asteroids: AsteroidRunState[];
+  cargo: Record<string, number>;
+  cargoCapacity: number;
+  credits: number;
+  ownedUpgrades: Record<string, boolean>;
+  miningRate: number;
+  progression: ProgressionState;
+  hull: HullState;
+  towCount: number;
+  lastTowCargoLost: Record<string, number>;
+  rocks: RockRunState[];
+  chapter: number;
+  postGame: boolean;
+  /** Versioned story/world campaign state, or null for a run without a started story. */
+  story: StorySaveData | null;
+}
+
+export type AutoSaveTrigger = 'dock' | 'undock' | 'mission-complete';
+
+export interface SaveStateSnapshot {
+  revision: number;
+  lastTrigger: AutoSaveTrigger | null;
 }
 
 export interface UpgradeDef {
@@ -99,19 +261,6 @@ export interface SectorTheme {
   starColor: number;
 }
 
-export type HazardKind = 'drifting-rock' | 'debris-field' | 'ion-storm';
-
-export interface HazardZoneDef {
-  id: string;
-  kind: HazardKind;
-  x: number;
-  y: number;
-  radius: number;
-  damagePerSecond: number;
-  vx?: number;
-  vy?: number;
-}
-
 export interface SectorDef {
   id: string;
   name: string;
@@ -121,130 +270,8 @@ export interface SectorDef {
   station: StationDef;
   asteroids: AsteroidFieldDef;
   gates: GateDef[];
-  hazards: HazardZoneDef[];
+  hazards: HazardsConfig;
   theme: SectorTheme;
-}
-
-export type SkillBranch = 'ship' | 'tool' | 'trade';
-
-export type SkillStat =
-  | 'cargoCapacity'
-  | 'miningRate'
-  | 'miningRange'
-  | 'miningArcDegrees'
-  | 'thrustAcceleration'
-  | 'maxSpeed'
-  | 'dragMultiplier'
-  | 'hullMax'
-  | 'damageResistance'
-  | 'sellPriceMultiplier'
-  | 'refineYieldMultiplier'
-  | 'refineFeeMultiplier'
-  | 'contractRewardMultiplier';
-
-export interface SkillNodeEffect {
-  stat: SkillStat;
-  add?: number;
-  multiplier?: number;
-}
-
-export interface SkillNodeDef {
-  id: string;
-  branch: SkillBranch;
-  name: string;
-  description: string;
-  tier: number;
-  requiredLevel: number;
-  maxRank: number;
-  costPerRank: number;
-  prerequisiteId: string | null;
-  effects: SkillNodeEffect[];
-}
-
-export interface ProgressionConfig {
-  /** Cumulative total XP needed to reach level index + 2. */
-  xpThresholds: number[];
-  /** Level a fresh run starts at. */
-  startingLevel: number;
-  skillPointsPerLevel: number;
-  skillPointsAtStart: number;
-  miningXpPerUnit: number;
-  craftingXpPerRecipe: number;
-  respecBaseCost: number;
-  respecCostPerSpentPoint: number;
-}
-
-export interface HazardsConfig {
-  hull: {
-    max: number;
-    repairCostPerPoint: number;
-    towCargoLossFraction: number;
-    towHomeSectorId: string;
-  };
-  driftingRock: {
-    damagePerHit: number;
-    speed: number;
-    radius: number;
-  };
-  debrisField: {
-    damagePerSecond: number;
-  };
-  ionStorm: {
-    damagePerSecond: number;
-  };
-}
-
-export interface ShipState {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  angle: number;
-}
-
-export interface AsteroidRunState {
-  id: number;
-  active: boolean;
-  integrity: number;
-  respawnTimer: number;
-  flashTimer: number;
-}
-
-export interface ProgressionState {
-  xp: number;
-  level: number;
-  skillPoints: number;
-  skillRanks: Record<string, number>;
-}
-
-export interface HullState {
-  current: number;
-  max: number;
-}
-
-export interface RunState {
-  sectorId: string;
-  time: number;
-  ship: ShipState;
-  asteroids: AsteroidRunState[];
-  cargo: Record<string, number>;
-  cargoCapacity: number;
-  credits: number;
-  ownedUpgrades: Record<string, boolean>;
-  miningRate: number;
-  progression: ProgressionState;
-  hull: HullState;
-  chapter: number;
-  postGame: boolean;
-  /** Versioned story/world campaign state, or null for a run without a started story. */
-  story: StorySaveData | null;
-}
-
-export type AutoSaveTrigger = 'dock' | 'undock' | 'mission-complete';
-
-export interface SaveStateSnapshot {
-  revision: number;
-  lastTrigger: AutoSaveTrigger | null;
 }
 
 export interface GameConfig {
@@ -274,15 +301,15 @@ export interface GameConfig {
     capacity: number;
   };
   oreTypes: OreType[];
-  craftedGoods: CraftedGoodDef[];
+  goods: CommodityDef[];
   recipes: RecipeDef[];
   skillTree: SkillNodeDef[];
   progression: ProgressionConfig;
-  hazards: HazardsConfig;
   economy: {
     startingCredits: number;
   };
   upgrades: UpgradeDef[];
+  hull: HullConfig;
   audio: {
     defaultMusicVolume: number;
     defaultSfxVolume: number;

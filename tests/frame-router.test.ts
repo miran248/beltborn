@@ -90,20 +90,20 @@ describe('frame input routing: blocking story dialogue', () => {
       dockActions: [],
     });
     expect(route(dockedDialogue, { uiActions: ['down', 'confirm'] })).toEqual({
-      simInteract: false,
+      simInteract: true,
       simCancel: false,
       shellEvents: [],
       dockActions: [],
     });
     expect(route(dockedDialogue, { cancelPressed: true })).toEqual({
       simInteract: false,
-      simCancel: true,
+      simCancel: false,
       shellEvents: [],
       dockActions: [],
     });
   });
 
-  it('passes interact and pause through while flying during a blocking dialogue', () => {
+  it('passes interact through and suppresses pause while flying during a blocking dialogue', () => {
     const flyingDialogue: FrameRouteState = {
       screen: 'playing',
       docked: false,
@@ -115,9 +115,13 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
     });
-    expect(route(flyingDialogue, { uiActions: ['back'] }).shellEvents).toEqual([
-      { type: 'back' },
-    ]);
+    expect(route(flyingDialogue, { uiActions: ['back'] })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+    });
+    expect(route(flyingDialogue, { uiActions: ['confirm'] }).simInteract).toBe(true);
   });
 });
 

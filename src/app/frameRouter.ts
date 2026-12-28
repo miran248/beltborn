@@ -50,8 +50,9 @@ function shellEventForUiAction(action: UiAction): ShellEvent {
  *   focus, confirm (Enter/Space/A or the interact key E) activates the focused control,
  *   and back (Esc/B/Start) cancels out of the dock through the simulation's cancel path.
  *   The interact edge never reaches the simulation while docked.
- * - Playing with a blocking story dialogue: interact advances the dialogue through the
- *   simulation even while docked, and the dock overlay does not consume it as confirm.
+ * - Playing with a blocking story dialogue: interact (and Enter/Space/A confirm) advances
+ *   the dialogue through the simulation even while docked; dock menu actions, cancel and
+ *   pause/back are suppressed while the dialogue modal is up.
  * - Playing in flight: back opens the pause screen and interact reaches the simulation.
  */
 export function routeFrameInput(
@@ -69,12 +70,10 @@ export function routeFrameInput(
 
   if (state.blockingDialogue) {
     return {
-      simInteract: input.interactPressed,
-      simCancel: input.cancelPressed,
-      shellEvents:
-        !state.docked && input.uiActions.includes('back')
-          ? [{ type: 'back' }]
-          : [],
+      simInteract:
+        input.interactPressed || input.uiActions.includes('confirm'),
+      simCancel: false,
+      shellEvents: [],
       dockActions: [],
     };
   }

@@ -41,6 +41,12 @@ const hud = new Hud(config, {
   onUndock: () => {
     sim?.undock();
   },
+  onRefine: (recipeId) => {
+    sim?.refine(recipeId);
+  },
+  onRepair: () => {
+    sim?.repairHull();
+  },
 });
 
 // StoryUi appends the order board into the dock panel built by Hud, so it is

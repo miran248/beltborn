@@ -182,8 +182,22 @@ function runStateError(value: unknown, config?: GameConfig): string | null {
 
   const hull = value.hull;
   if (!isRecord(hull)) return 'hull is invalid';
-  if (!isFiniteNumber(hull.current) || !isFiniteNumber(hull.max)) {
+  if (!isFiniteNumber(hull.value) || !isFiniteNumber(hull.max)) {
     return 'hull values are invalid';
+  }
+
+  if (!isNonNegativeNumber(value.towCount) || !Number.isInteger(value.towCount)) {
+    return 'towCount is invalid';
+  }
+  if (!isNumberRecord(value.lastTowCargoLost)) return 'lastTowCargoLost is invalid';
+
+  if (!Array.isArray(value.rocks)) return 'rocks is invalid';
+  for (const rock of value.rocks) {
+    if (!isRecord(rock)) return 'rock entry is invalid';
+    if (typeof rock.id !== 'string') return 'rock.id is invalid';
+    for (const key of ['x', 'y', 'vx', 'vy'] as const) {
+      if (!isFiniteNumber(rock[key])) return `rock.${key} is invalid`;
+    }
   }
 
   if (!isFiniteNumber(value.chapter)) return 'chapter is invalid';

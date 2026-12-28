@@ -56,6 +56,47 @@ body {
   text-shadow: 0 0 6px rgba(5, 7, 13, 0.9);
 }
 
+.hull-bar {
+  width: 180px;
+  height: 8px;
+  margin-top: 2px;
+  border: 1px solid rgba(207, 220, 245, 0.45);
+  background: rgba(8, 11, 19, 0.7);
+}
+
+.hull-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: #7ef9ff;
+  transition: width 0.12s linear;
+}
+
+.hud-warning {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 130, 120, 0.7);
+  background: rgba(30, 8, 12, 0.82);
+  color: #ffb4a8;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.hud-notice {
+  position: absolute;
+  left: 50%;
+  top: 54px;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border: 1px solid rgba(231, 199, 125, 0.7);
+  background: rgba(20, 14, 6, 0.88);
+  color: #f0d9a4;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .hud-prompt {
   position: absolute;
   left: 50%;
@@ -116,7 +157,7 @@ body {
 }
 
 .dock-panel {
-  width: min(560px, calc(100vw - 40px));
+  width: min(640px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
   padding: 22px 24px;
@@ -152,10 +193,64 @@ body {
   padding-top: 2px;
 }
 
+.recipe-list,
 .upgrade-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.recipe-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.recipe-name {
+  color: #eaf1ff;
+}
+
+.tier-badge {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid rgba(231, 199, 125, 0.45);
+  color: #e7c77d;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.recipe-desc {
+  margin-top: 2px;
+  color: #8fa2c4;
+  font-size: 12px;
+}
+
+.recipe-detail {
+  margin-top: 3px;
+  color: #c9d6ee;
+  font-size: 12px;
+}
+
+.recipe-actions,
+.repair-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.action-reason {
+  color: #e8a87c;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.repair-hull {
+  margin-bottom: 10px;
+  color: #dbe7ff;
 }
 
 .upgrade-row {
@@ -209,6 +304,12 @@ button:hover:not(:disabled) {
 button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+button:focus-visible,
+button:focus {
+  outline: 2px solid #7ef9ff;
+  outline-offset: 2px;
 }
 
 .dock-panel > button:last-child {
