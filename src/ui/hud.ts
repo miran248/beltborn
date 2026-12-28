@@ -79,6 +79,7 @@ export class Hud {
   private readonly repairButton: HTMLButtonElement;
   private readonly upgradeRows: UpgradeRow[] = [];
   private docked = false;
+  private blockingDialogue = false;
   private lastTowCount = 0;
   private towNoticeTimer: number | null = null;
 
@@ -279,7 +280,9 @@ export class Hud {
 
   update(snapshot: SimSnapshot): void {
     const wasDocked = this.docked;
+    const wasBlockingDialogue = this.blockingDialogue;
     this.docked = snapshot.docked;
+    this.blockingDialogue = snapshot.story?.blockingDialogue === true;
 
     this.creditsValue.textContent = String(snapshot.credits);
     this.cargoValue.textContent = `${snapshot.cargo.used} / ${snapshot.cargo.capacity}`;
@@ -363,12 +366,12 @@ export class Hud {
       row.button.disabled = owned || snapshot.credits < row.cost;
     }
 
-    this.syncDockFocus(wasDocked);
+    this.syncDockFocus(wasDocked, wasBlockingDialogue);
   }
 
   /** Navigate and activate dock overlay buttons from the sampled menu edges. */
   handleMenuEdges(edges: DockMenuEdges): void {
-    if (!this.docked) return;
+    if (!this.docked || this.blockingDialogue) return;
     const buttons = this.enabledDockButtons();
     if (buttons.length === 0) return;
 
@@ -459,7 +462,19 @@ export class Hud {
     );
   }
 
-  private syncDockFocus(wasDocked: boolean): void {
+  private syncDockFocus(wasDocked: boolean, wasBlockingDialogue: boolean): void {
+    if (this.blockingDialogue && !wasBlockingDialogue) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && this.overlay.contains(active)) {
+        active.blur();
+      }
+      return;
+    }
+    if (!this.blockingDialogue && wasBlockingDialogue) {
+      if (this.docked) this.enabledDockButtons()[0]?.focus();
+      return;
+    }
+    if (this.blockingDialogue) return;
     if (this.docked && !wasDocked) {
       this.enabledDockButtons()[0]?.focus();
       return;

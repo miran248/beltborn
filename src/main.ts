@@ -78,6 +78,7 @@ function frame(now: number): void {
 
   const snapshot = sim.getSnapshot();
   input.setDocked(snapshot.docked);
+  input.setBlockingDialogue(snapshot.story?.blockingDialogue === true);
   renderer.render(snapshot);
   hud.update(snapshot);
   storyUi.update(snapshot);

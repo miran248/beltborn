@@ -25,6 +25,7 @@ In both layouts aiming sets the ship's facing and the aim reticle sits in front 
 - **Mouse:** click any button (native `Tab` focus still works).
 - **Keyboard:** `ArrowUp` / `ArrowDown` move focus across enabled dock buttons (including the order board), `Enter` / `Space` activate the focused button; `E`/`Esc` still undock/close.
 - **Gamepad:** D-pad up/down or left-stick vertical edges move focus, `A` activates the focused button while docked, `B` backs out/undocks.
+- **Blocking dialogue (epilogue):** while the modal dialogue is up, `E` / `A` (and `Enter` / `Space` while docked) advance the dialogue, dock navigation and undock shortcuts are suppressed, and dock focus returns to the first enabled button once the dialogue closes. The order board keeps its content and focus while its data is unchanged.
 
 ## Gameplay
 

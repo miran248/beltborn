@@ -752,9 +752,6 @@ export class Simulation {
     this.lastTowCargoLost = lost;
     this.towCount += 1;
     this.hull = restoredHull(this.config.hull);
-    this.docked = true;
-    this.ship.vx = 0;
-    this.ship.vy = 0;
     const station = this.config.station;
     const dockLimit = Math.max(
       station.radius + this.ship.radius,
@@ -766,12 +763,10 @@ export class Simulation {
     );
     this.ship.x = station.x + berth;
     this.ship.y = station.y;
-    this.clearBeam();
-    this.resetMiningProgress();
     for (const rock of this.rocks) {
       rock.touchingShip = false;
     }
-    this.recordStoryEvent({ type: 'dock', stationId: this.config.station.id });
+    this.dock();
   }
 
   private isInDockRange(): boolean {

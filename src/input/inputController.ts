@@ -32,6 +32,7 @@ export class InputController {
   private pendingMenuDown = false;
   private pendingMenuConfirm = false;
   private docked = false;
+  private blockingDialogue = false;
   private activeDevice: DeviceKind = 'keyboard';
   private previousButtons: boolean[] = [];
   private previousStickUp = false;
@@ -76,6 +77,20 @@ export class InputController {
   /** Main passes the current dock state so A confirms dock buttons while docked. */
   setDocked(docked: boolean): void {
     this.docked = docked;
+  }
+
+  /**
+   * Main passes whether the story blocking dialogue modal is up. While it is,
+   * interact advances the dialogue and dock/menu shortcuts are suppressed.
+   */
+  setBlockingDialogue(blocking: boolean): void {
+    this.blockingDialogue = blocking;
+    if (blocking) {
+      this.pendingMenuUp = false;
+      this.pendingMenuDown = false;
+      this.pendingMenuConfirm = false;
+      this.pendingCancel = false;
+    }
   }
 
   /** Menu edges are forwarded to the dock overlay once per frame. */
@@ -170,11 +185,21 @@ export class InputController {
     }
     if (!keyEvent.repeat) {
       if (keyEvent.code === 'KeyE') this.pendingInteract = true;
-      if (keyEvent.code === 'Escape') this.pendingCancel = true;
-      if (keyEvent.code === 'ArrowUp') this.pendingMenuUp = true;
-      if (keyEvent.code === 'ArrowDown') this.pendingMenuDown = true;
-      if (keyEvent.code === 'Enter' || keyEvent.code === 'Space') {
-        this.pendingMenuConfirm = true;
+      if (keyEvent.code === 'Escape' && !this.blockingDialogue) {
+        this.pendingCancel = true;
+      }
+      if (!this.blockingDialogue) {
+        if (keyEvent.code === 'ArrowUp') this.pendingMenuUp = true;
+        if (keyEvent.code === 'ArrowDown') this.pendingMenuDown = true;
+        if (keyEvent.code === 'Enter' || keyEvent.code === 'Space') {
+          this.pendingMenuConfirm = true;
+        }
+      } else if (
+        this.docked &&
+        (keyEvent.code === 'Enter' || keyEvent.code === 'Space')
+      ) {
+        // Behind the blocking dialogue modal, confirm advances the dialogue.
+        this.pendingInteract = true;
       }
     }
   };
@@ -272,13 +297,20 @@ export class InputController {
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
           if (index === 0) {
-            // A docks while flying; while docked it activates the focused button.
-            if (this.docked) this.pendingMenuConfirm = true;
+            // A advances blocking dialogue, docks while flying, or confirms a dock button.
+            if (this.blockingDialogue) this.pendingInteract = true;
+            else if (this.docked) this.pendingMenuConfirm = true;
             else this.pendingInteract = true;
           }
-          if (index === 1) this.pendingCancel = true;
-          if (index === 12) this.pendingMenuUp = true;
-          if (index === 13) this.pendingMenuDown = true;
+          if (index === 1 && !this.blockingDialogue) {
+            this.pendingCancel = true;
+          }
+          if (index === 12 && !this.blockingDialogue) {
+            this.pendingMenuUp = true;
+          }
+          if (index === 13 && !this.blockingDialogue) {
+            this.pendingMenuDown = true;
+          }
         }
       }
     }
@@ -295,7 +327,7 @@ export class InputController {
     const vertical = axes[1] ?? 0;
     const stickUp = vertical <= -0.6;
     const stickDown = vertical >= 0.6;
-    if (this.docked) {
+    if (this.docked && !this.blockingDialogue) {
       if (stickUp && !this.previousStickUp) this.pendingMenuUp = true;
       if (stickDown && !this.previousStickDown) this.pendingMenuDown = true;
     }
