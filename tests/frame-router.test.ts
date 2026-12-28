@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { routeFrameInput, type FrameRouteResult, type FrameRouteState } from '../src/app/frameRouter';
 import type { ShellEvent } from '../src/app/shellModel';
 import type { UiAction } from '../src/simulation/uiInput';
+import { DOCK_GAMEPAD_HINT, DOCK_KEYBOARD_HINT } from '../src/ui/hud';
 
 const flying: FrameRouteState = { screen: 'playing', docked: false };
 const docked: FrameRouteState = { screen: 'playing', docked: true };
@@ -24,6 +25,7 @@ describe('frame input routing: flight and shell', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
 
     const paused = route(flying, { uiActions: ['back'] });
@@ -32,6 +34,7 @@ describe('frame input routing: flight and shell', () => {
       simCancel: false,
       shellEvents: [{ type: 'back' }],
       dockActions: [],
+      logAction: null,
     });
 
     expect(route(flying, { uiActions: ['up', 'confirm'], interactPressed: true })).toEqual({
@@ -39,6 +42,7 @@ describe('frame input routing: flight and shell', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
   });
 
@@ -63,6 +67,27 @@ describe('frame input routing: flight and shell', () => {
       expect(result.simInteract).toBe(false);
       expect(result.simCancel).toBe(false);
       expect(result.dockActions).toEqual([]);
+      expect(result.logAction).toBeNull();
+    }
+  });
+
+  it('ignores toggle-log on every non-playing screen and still routes menu actions', () => {
+    const screens = ['title', 'settings', 'paused', 'confirm-new-game'] as const;
+    for (const screen of screens) {
+      const onlyLog = route({ screen, docked: false }, { uiActions: ['toggle-log'] });
+      expect(onlyLog).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+      });
+
+      const withMenu = route({ screen, docked: false }, {
+        uiActions: ['toggle-log', 'confirm'],
+      });
+      expect(withMenu.shellEvents).toEqual([{ type: 'confirm' }]);
+      expect(withMenu.logAction).toBeNull();
     }
   });
 
@@ -72,6 +97,7 @@ describe('frame input routing: flight and shell', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
   });
 });
@@ -88,18 +114,21 @@ describe('frame input routing: blocking story dialogue', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
     expect(route(dockedDialogue, { uiActions: ['down', 'confirm'] })).toEqual({
       simInteract: true,
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
     expect(route(dockedDialogue, { cancelPressed: true })).toEqual({
       simInteract: false,
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
   });
 
@@ -114,14 +143,41 @@ describe('frame input routing: blocking story dialogue', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
     expect(route(flyingDialogue, { uiActions: ['back'] })).toEqual({
       simInteract: false,
       simCancel: false,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
     expect(route(flyingDialogue, { uiActions: ['confirm'] }).simInteract).toBe(true);
+  });
+
+  it('closes an open mission log on top of a blocking dialogue and swallows the rest', () => {
+    const flyingDialogueLog: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      blockingDialogue: true,
+      missionLogOpen: true,
+    };
+    expect(route(flyingDialogueLog, { uiActions: ['back'] })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: 'close',
+    });
+    expect(route(flyingDialogueLog, { cancelPressed: true }).logAction).toBe('close');
+    expect(route(flyingDialogueLog, { uiActions: ['toggle-log'] }).logAction).toBe('close');
+    expect(route(flyingDialogueLog, { uiActions: ['confirm'], interactPressed: true })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: null,
+    });
   });
 });
 
@@ -133,6 +189,7 @@ describe('frame input routing: dock overlay parity', () => {
       simCancel: false,
       shellEvents: [],
       dockActions: ['confirm'],
+      logAction: null,
     });
   });
 
@@ -159,6 +216,7 @@ describe('frame input routing: dock overlay parity', () => {
     expect(nav.simInteract).toBe(false);
     expect(nav.simCancel).toBe(false);
     expect(nav.shellEvents).toEqual([]);
+    expect(nav.logAction).toBeNull();
   });
 
   it('backs out of the dock overlay through the simulation cancel path only', () => {
@@ -168,6 +226,7 @@ describe('frame input routing: dock overlay parity', () => {
       simCancel: true,
       shellEvents: [],
       dockActions: [],
+      logAction: null,
     });
 
     const fromCancel = route(docked, { cancelPressed: true });
@@ -189,5 +248,144 @@ describe('frame input routing: dock overlay parity', () => {
     for (const input of cases) {
       expect(route(docked, input).simInteract).toBe(false);
     }
+  });
+});
+
+describe('frame input routing: mission log overlay', () => {
+  it('closes only the log on Esc/B while flying, with no pause and no sim edges', () => {
+    const logOpenFlight: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      missionLogOpen: true,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { uiActions: ['back'] as UiAction[], cancelPressed: true },
+      { cancelPressed: true },
+      { uiActions: ['toggle-log'] as UiAction[] },
+    ]) {
+      expect(route(logOpenFlight, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: 'close',
+      });
+    }
+  });
+
+  it('closes only the log on Esc/B while docked, with no undock and no dock actions', () => {
+    const logOpenDocked: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      missionLogOpen: true,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { uiActions: ['back'] as UiAction[], cancelPressed: true },
+      { cancelPressed: true },
+      { uiActions: ['toggle-log'] as UiAction[] },
+    ]) {
+      expect(route(logOpenDocked, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: 'close',
+      });
+    }
+  });
+
+  it('swallows confirm, interact, up/down and other inputs while the log is open', () => {
+    const states: FrameRouteState[] = [
+      { screen: 'playing', docked: false, missionLogOpen: true },
+      { screen: 'playing', docked: true, missionLogOpen: true },
+    ];
+    for (const state of states) {
+      expect(route(state, { uiActions: ['confirm'], interactPressed: true })).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+      });
+      expect(route(state, { uiActions: ['up', 'down'] })).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+      });
+      expect(route(state, { uiActions: ['left', 'right'], interactPressed: true })).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+      });
+    }
+  });
+
+  it('opens the log with toggle-log only while playing and swallows the rest of that frame', () => {
+    const toggledFlight = route(flying, {
+      uiActions: ['toggle-log', 'confirm', 'back'],
+      interactPressed: true,
+      cancelPressed: true,
+    });
+    expect(toggledFlight).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: 'toggle',
+    });
+
+    const toggledDocked = route(docked, {
+      uiActions: ['toggle-log', 'confirm', 'back'],
+      interactPressed: true,
+      cancelPressed: true,
+    });
+    expect(toggledDocked).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: 'toggle',
+    });
+  });
+
+  it('keeps log-closed routing unchanged when missionLogOpen is false', () => {
+    const closed: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      missionLogOpen: false,
+    };
+    expect(route(closed, { uiActions: ['back'] }).shellEvents).toEqual([{ type: 'back' }]);
+    expect(route(closed, { interactPressed: true }).simInteract).toBe(true);
+
+    const closedDocked: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      missionLogOpen: false,
+    };
+    expect(route(closedDocked, { uiActions: ['back'] }).simCancel).toBe(true);
+    expect(route(closedDocked, { interactPressed: true }).dockActions).toEqual(['confirm']);
+  });
+});
+
+describe('dock control hints', () => {
+  it('names confirm and back consistently with the dock routing for both layouts', () => {
+    expect(DOCK_KEYBOARD_HINT).not.toMatch(/undock/i);
+    expect(DOCK_GAMEPAD_HINT).not.toMatch(/undock/i);
+    expect(DOCK_KEYBOARD_HINT).toMatch(/confirm/);
+    expect(DOCK_KEYBOARD_HINT).toMatch(/Esc back/);
+    expect(DOCK_GAMEPAD_HINT).toMatch(/confirm/);
+    expect(DOCK_GAMEPAD_HINT).toMatch(/B back/);
+
+    // The same logical confirm and back actions route as the hints describe.
+    expect(route(docked, { interactPressed: true }).dockActions).toEqual(['confirm']);
+    expect(route(docked, { uiActions: ['confirm'] }).dockActions).toEqual(['confirm']);
+    expect(route(docked, { uiActions: ['back'] }).simCancel).toBe(true);
+    expect(route(docked, { cancelPressed: true }).simCancel).toBe(true);
   });
 });

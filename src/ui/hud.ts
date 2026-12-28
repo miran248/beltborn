@@ -8,13 +8,14 @@ import type { ScreenPoint } from '../render/gameRenderer';
 import type { RefineFailure } from '../simulation/refining';
 import type { UiAction } from '../simulation/uiInput';
 import { FocusNav, type FocusableControl } from './focusNav';
+import { DOCK_DEFAULT_FOCUS_ID, dockFocusOrder } from './dockFocus';
 
 export const KEYBOARD_HINT =
   'WASD thrust · Mouse aim · LMB mine · E dock/gate · M log · Esc pause';
 export const GAMEPAD_HINT =
   'LS thrust · RS aim · RT mine · A dock/gate · Y log · B pause';
-export const DOCK_KEYBOARD_HINT = 'Arrows select · Enter confirm · E/Esc undock';
-export const DOCK_GAMEPAD_HINT = 'D-pad select · A confirm · B undock';
+export const DOCK_KEYBOARD_HINT = 'Arrows select · Enter/E confirm · Esc back';
+export const DOCK_GAMEPAD_HINT = 'D-pad select · A confirm · B back';
 
 export interface HudHandlers {
   onSellAll: () => void;
@@ -101,6 +102,7 @@ export class Hud {
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
+  private readonly panel: HTMLDivElement;
   private readonly panelTitle: HTMLHeadingElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
@@ -112,6 +114,7 @@ export class Hud {
   private readonly repairReason: HTMLSpanElement;
   private readonly repairButton: HTMLButtonElement;
   private readonly upgradeRows: UpgradeRow[] = [];
+  private readonly baseControls: FocusableControl[];
   private readonly focusNav: FocusNav;
   private docked = false;
   private blockingDialogue = false;
@@ -186,6 +189,7 @@ export class Hud {
 
     const panel = document.createElement('div');
     panel.className = 'dock-panel';
+    this.panel = panel;
 
     const title = document.createElement('h2');
     this.panelTitle = title;
@@ -356,20 +360,57 @@ export class Hud {
         isEnabled: () => !row.button.disabled,
       })),
       {
-        id: 'undock',
+        id: DOCK_DEFAULT_FOCUS_ID,
         element: this.undockButton,
         isEnabled: () => !this.undockButton.disabled,
       },
     ];
+    this.baseControls = controls;
     for (const control of controls) {
       control.element.addEventListener('pointerenter', () => {
         this.focusNav.focus(control.id);
       });
     }
+    // The order board's Accept buttons are rebuilt by StoryUi; keep pointer hover
+    // and native Tab focus in sync with the custom focus highlight via delegation.
+    panel.addEventListener('pointerover', (event) => {
+      const button = this.buttonFromTarget(event.target);
+      if (button) this.focusNav.focusByElement(button);
+    });
+    panel.addEventListener('focusin', (event) => {
+      const button = this.buttonFromTarget(event.target);
+      if (button) this.focusNav.focusByElement(button);
+    });
     this.focusNav = new FocusNav(controls);
 
     const container = document.getElementById('hud') ?? document.body;
     container.replaceChildren(this.root);
+  }
+
+  private buttonFromTarget(target: EventTarget | null): HTMLButtonElement | null {
+    if (!(target instanceof HTMLElement)) return null;
+    const button = target.closest('button');
+    return button instanceof HTMLButtonElement ? button : null;
+  }
+
+  private collectOrderBoardControls(): FocusableControl[] {
+    const board = this.panel.querySelector('.order-board');
+    if (!board || board.classList.contains('hidden')) return [];
+    const controls: FocusableControl[] = [];
+    const buttons = this.panel.querySelectorAll<HTMLButtonElement>(
+      'button[data-order-kind]',
+    );
+    for (const button of Array.from(buttons)) {
+      const kind = button.dataset.orderKind;
+      const id = button.dataset.orderId;
+      if (!kind || !id) continue;
+      controls.push({
+        id: `order-${kind}-${id}`,
+        element: button,
+        isEnabled: () => !button.disabled,
+      });
+    }
+    return controls;
   }
 
   setVisible(visible: boolean): void {
@@ -510,11 +551,14 @@ export class Hud {
     }
 
     const justDocked = this.docked && !wasDocked;
+    this.focusNav.setControls(
+      dockFocusOrder(this.baseControls, this.collectOrderBoardControls()),
+    );
     this.focusNav.setVisible(
       snapshot.docked && !this.blockingDialogue && this.visible,
     );
     if (justDocked) {
-      this.focusNav.reset();
+      this.focusNav.reset(DOCK_DEFAULT_FOCUS_ID);
     } else {
       this.focusNav.refresh();
     }

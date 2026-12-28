@@ -30,6 +30,8 @@ const store = new SaveStore(createBrowserStorage(), config);
 
 let sim: Simulation | null = null;
 let lastWrittenRevision = 0;
+let failedSaveRevision = -1;
+let saveRetryAfterMs = 0;
 
 const hud = new Hud(config, {
   onSellAll: () => {
@@ -162,14 +164,32 @@ function frame(now: number): void {
   const pose = preSnapshot ? preSnapshot.ship : { x: 0, y: 0, angle: 0 };
   const sampled = input.sample(pose, sim ? screenToWorld : dummyScreenToWorld);
   lastDevice = sampled.activeDevice;
+  const missionLogOpen = storyUi.isLogOpen();
   const route = routeFrameInput(
-    { screen: shellState.screen, docked: preDocked, blockingDialogue },
+    {
+      screen: shellState.screen,
+      docked: preDocked,
+      blockingDialogue,
+      missionLogOpen,
+    },
     {
       uiActions: input.takeUiActions(),
       interactPressed: sampled.interactPressed,
       cancelPressed: sampled.cancelPressed,
     },
   );
+
+  if (route.logAction === 'toggle') {
+    storyUi.setLogOpen(!missionLogOpen);
+  } else if (route.logAction === 'close') {
+    storyUi.setLogOpen(false);
+  }
+  if (missionLogOpen || route.logAction !== null) {
+    // The log consumed or is swallowing this frame's edges: stop a cancel or
+    // interact latch from leaking into pause/undock on the next frame.
+    input.actionsConsumed();
+    input.consumeInteract();
+  }
 
   if (shellState.screen !== 'playing') {
     for (const event of route.shellEvents) {
@@ -218,11 +238,23 @@ function frame(now: number): void {
   const snapshot = sim ? sim.getSnapshot() : null;
   if (sim && snapshot && shellState.screen === 'playing') {
     if (autoSaveShouldWrite(lastWrittenRevision, snapshot.save)) {
-      if (store.writeSave(sim.getRunState())) {
-        lastWrittenRevision = snapshot.save.revision;
-        const hasSave = store.hasSave();
-        if (shellState.hasSave !== hasSave) {
-          handleShellEvent({ type: 'set-has-save', hasSave });
+      const revision = snapshot.save.revision;
+      const nowMs = performance.now();
+      // Retry a failed write at most once a second unless a new trigger arrives.
+      const canAttempt =
+        revision !== failedSaveRevision || nowMs >= saveRetryAfterMs;
+      if (canAttempt) {
+        if (store.writeSave(sim.getRunState())) {
+          lastWrittenRevision = revision;
+          failedSaveRevision = -1;
+          saveRetryAfterMs = 0;
+          const hasSave = store.hasSave();
+          if (shellState.hasSave !== hasSave) {
+            handleShellEvent({ type: 'set-has-save', hasSave });
+          }
+        } else {
+          failedSaveRevision = revision;
+          saveRetryAfterMs = nowMs + 1000;
         }
       }
     }
@@ -231,12 +263,14 @@ function frame(now: number): void {
   const playing = shellState.screen === 'playing';
   if (snapshot) {
     renderer.render(snapshot);
-    hud.setVisible(playing);
-    hud.update(snapshot);
+    // StoryUi renders the order board into the dock panel before Hud composes
+    // its dock focus order, so Accept buttons are reachable on the same frame.
     storyUi.setVisible(playing);
     if (playing) {
       storyUi.update(snapshot);
     }
+    hud.setVisible(playing);
+    hud.update(snapshot);
     hud.updateStationLabel(
       renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
     );

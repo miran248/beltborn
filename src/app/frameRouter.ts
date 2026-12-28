@@ -6,6 +6,8 @@ export interface FrameRouteState {
   docked: boolean;
   /** A blocking story dialogue (the epilogue) owns the interact edge. */
   blockingDialogue?: boolean;
+  /** The mission log overlay is open on top of play. */
+  missionLogOpen?: boolean;
 }
 
 export interface FrameRouteInput {
@@ -23,9 +25,11 @@ export interface FrameRouteResult {
   shellEvents: ShellEvent[];
   /** Dock overlay actions to apply to the HUD focus navigation. */
   dockActions: UiAction[];
+  /** Mission log overlay transition requested this frame. */
+  logAction: 'toggle' | 'close' | null;
 }
 
-function shellEventForUiAction(action: UiAction): ShellEvent {
+function shellEventForUiAction(action: UiAction): ShellEvent | null {
   switch (action) {
     case 'up':
       return { type: 'navigate', direction: -1 };
@@ -39,20 +43,39 @@ function shellEventForUiAction(action: UiAction): ShellEvent {
       return { type: 'confirm' };
     case 'back':
       return { type: 'back' };
+    case 'toggle-log':
+      return null;
   }
+}
+
+function emptyRoute(
+  logAction: 'toggle' | 'close' | null = null,
+): FrameRouteResult {
+  return {
+    simInteract: false,
+    simCancel: false,
+    shellEvents: [],
+    dockActions: [],
+    logAction,
+  };
 }
 
 /**
  * Pure frame-level input routing shared by keyboard+mouse and gamepad.
  *
- * - Non-playing screens: UI actions drive the shell and simulation edges are swallowed.
+ * - Non-playing screens: UI actions drive the shell and simulation edges are swallowed;
+ *   the mission log toggle is ignored outside play.
+ * - The mission log is the topmost play overlay: while it is open, toggle/back/cancel close
+ *   it via `logAction` and every other input is swallowed (no pause, no undock, no dock
+ *   menu, no dialogue advance). While it is closed, toggle-log opens it and swallows the
+ *   rest of that frame's routing.
+ * - Playing with a blocking story dialogue: interact (and Enter/Space/A confirm) advances
+ *   the dialogue through the simulation even while docked; dock menu actions, cancel and
+ *   pause/back are suppressed while the dialogue modal is up.
  * - Playing while docked: the dock overlay is a menu on both layouts. Arrows/d-pad move
  *   focus, confirm (Enter/Space/A or the interact key E) activates the focused control,
  *   and back (Esc/B/Start) cancels out of the dock through the simulation's cancel path.
  *   The interact edge never reaches the simulation while docked.
- * - Playing with a blocking story dialogue: interact (and Enter/Space/A confirm) advances
- *   the dialogue through the simulation even while docked; dock menu actions, cancel and
- *   pause/back are suppressed while the dialogue modal is up.
  * - Playing in flight: back opens the pause screen and interact reaches the simulation.
  */
 export function routeFrameInput(
@@ -60,22 +83,36 @@ export function routeFrameInput(
   input: FrameRouteInput,
 ): FrameRouteResult {
   if (state.screen !== 'playing') {
+    const shellEvents: ShellEvent[] = [];
+    for (const action of input.uiActions) {
+      const event = shellEventForUiAction(action);
+      if (event !== null) shellEvents.push(event);
+    }
+    return { ...emptyRoute(), shellEvents };
+  }
+
+  const missionLogOpen = state.missionLogOpen === true;
+  const togglesLog = input.uiActions.includes('toggle-log');
+  const closesLog =
+    togglesLog || input.uiActions.includes('back') || input.cancelPressed;
+
+  if (state.blockingDialogue) {
+    if (missionLogOpen) {
+      return emptyRoute(closesLog ? 'close' : null);
+    }
     return {
-      simInteract: false,
-      simCancel: false,
-      shellEvents: input.uiActions.map(shellEventForUiAction),
-      dockActions: [],
+      ...emptyRoute(),
+      simInteract:
+        input.interactPressed || input.uiActions.includes('confirm'),
     };
   }
 
-  if (state.blockingDialogue) {
-    return {
-      simInteract:
-        input.interactPressed || input.uiActions.includes('confirm'),
-      simCancel: false,
-      shellEvents: [],
-      dockActions: [],
-    };
+  if (missionLogOpen) {
+    return emptyRoute(closesLog ? 'close' : null);
+  }
+
+  if (togglesLog) {
+    return emptyRoute('toggle');
   }
 
   if (state.docked) {
@@ -109,17 +146,15 @@ export function routeFrameInput(
       cancel = true;
     }
     return {
-      simInteract: false,
+      ...emptyRoute(),
       simCancel: cancel,
-      shellEvents: [],
       dockActions,
     };
   }
 
   return {
+    ...emptyRoute(),
     simInteract: input.interactPressed,
-    simCancel: false,
     shellEvents: input.uiActions.includes('back') ? [{ type: 'back' }] : [],
-    dockActions: [],
   };
 }

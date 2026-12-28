@@ -1,3 +1,5 @@
+import { preferredEnabledIndex } from './dockFocus';
+
 export interface FocusableControl {
   id: string;
   element: HTMLElement;
@@ -12,10 +14,34 @@ export class FocusNav {
   private index = 0;
   private active = true;
 
-  constructor(private readonly controls: FocusableControl[]) {}
+  constructor(private controls: FocusableControl[]) {}
 
-  reset(): void {
+  /** Replaces the control list, keeping the current highlight on the same id when possible. */
+  setControls(controls: readonly FocusableControl[]): void {
+    const currentId = this.controls[this.index]?.id;
+    this.controls = [...controls];
+    if (this.controls.length === 0) {
+      this.index = 0;
+      return;
+    }
+    if (currentId !== undefined) {
+      const sameId = this.controls.findIndex(
+        (control) => control.id === currentId,
+      );
+      if (sameId >= 0) {
+        this.index = this.controls[sameId]?.isEnabled()
+          ? sameId
+          : this.firstEnabledIndex();
+        this.apply();
+        return;
+      }
+    }
     this.index = this.firstEnabledIndex();
+    this.apply();
+  }
+
+  reset(preferredId?: string): void {
+    this.index = preferredEnabledIndex(this.controls, preferredId);
     this.apply();
   }
 
@@ -52,6 +78,17 @@ export class FocusNav {
     if (!control || !control.isEnabled()) return;
     this.index = index;
     this.apply();
+  }
+
+  focusByElement(element: HTMLElement): boolean {
+    const index = this.controls.findIndex(
+      (control) => control.element === element,
+    );
+    const control = this.controls[index];
+    if (index < 0 || !control || !control.isEnabled()) return false;
+    this.index = index;
+    this.apply();
+    return true;
   }
 
   activate(): boolean {

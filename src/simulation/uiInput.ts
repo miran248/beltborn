@@ -1,4 +1,11 @@
-export type UiAction = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back';
+export type UiAction =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'confirm'
+  | 'back'
+  | 'toggle-log';
 
 export function uiActionsForKey(code: string, repeat = false): UiAction[] {
   if (repeat) return [];
@@ -17,6 +24,8 @@ export function uiActionsForKey(code: string, repeat = false): UiAction[] {
       return ['confirm'];
     case 'Escape':
       return ['back'];
+    case 'KeyM':
+      return ['toggle-log'];
     default:
       return [];
   }
@@ -25,6 +34,7 @@ export function uiActionsForKey(code: string, repeat = false): UiAction[] {
 export const GAMEPAD_BUTTONS = {
   confirm: 0,
   back: 1,
+  log: 3,
   start: 9,
   dpadUp: 12,
   dpadDown: 13,
@@ -39,6 +49,8 @@ export function uiActionForGamepadButton(index: number): UiAction | null {
     case GAMEPAD_BUTTONS.back:
     case GAMEPAD_BUTTONS.start:
       return 'back';
+    case GAMEPAD_BUTTONS.log:
+      return 'toggle-log';
     case GAMEPAD_BUTTONS.dpadUp:
       return 'up';
     case GAMEPAD_BUTTONS.dpadDown:
