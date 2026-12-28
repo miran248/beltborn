@@ -13,6 +13,16 @@ npm run build  # type-check with strict tsc and build to dist/
 npm test       # run headless Vitest tests (simulation, camera, app shell, audio rules, assets/credits, purity)
 ```
 
+## Releases
+
+Versioned releases are automated with [release-please](https://github.com/googleapis/release-please-action) in manifest mode, configured by `release-please-config.json` and `.release-please-manifest.json` and run by `.github/workflows/release.yml`.
+
+- Every push to `main` runs release-please, which opens (or updates) a release pull request that bumps the version in `package.json` and `package-lock.json` and updates `CHANGELOG.md`.
+- A person reviews and merges the release pull request (human merge gate). Merging it tags `vX.Y.Z`, publishes a GitHub Release with the `CHANGELOG.md` notes, and updates the manifest.
+- Versions follow [Conventional Commits](https://www.conventionalcommits.org/) mapped to semver (`feat` minor, `fix` patch, breaking changes major).
+- The first release, `1.0.0`, is bootstrapped with a `Release-As: 1.0.0` footer line in the merged commit message on `main`.
+- The workflow runs with least-privilege permissions: `contents: write` and `pull-requests: write`.
+
 ## Controls
 
 - **Keyboard + mouse:** `WASD` thrust relative to the ship's facing (`W` forward, `S` back, `A`/`D` strafe) · mouse aim · hold left mouse button to mine · `E` interact (dock while in dock range, travel through a gate ring, scan a scan target in range, advance dialogue, or confirm the focused dock control) · `K` skill tree · `M` mission log · `Esc` pause / back out of overlays (when the mission log or skill tree is open `Esc` closes only that overlay, with no pause or undock)
