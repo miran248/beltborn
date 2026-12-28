@@ -143,7 +143,7 @@ export function sfxForCue(cue: PresentationCue): SfxName | null {
       return 'dock';
     case 'undocked':
       return 'undock';
-    case 'upgrade-bought':
+    case 'skill-node-bought':
       return 'ui-click';
     case 'asteroid-destroyed':
       return 'debris';

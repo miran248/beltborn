@@ -256,7 +256,7 @@ export class EffectsSystem {
             z: 12,
           });
           break;
-        case 'upgrade-bought':
+        case 'skill-node-bought':
           this.spawnBurst(snapshot.ship.x, snapshot.ship.y, {
             count: 12,
             colors: this.style.colors.sparks,

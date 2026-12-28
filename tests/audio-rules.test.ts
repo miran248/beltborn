@@ -148,7 +148,7 @@ describe('presentation cues to SFX', () => {
       [{ kind: 'cargo-sold', credits: 20 }, 'sale-chime'],
       [{ kind: 'docked' }, 'dock'],
       [{ kind: 'undocked' }, 'undock'],
-      [{ kind: 'upgrade-bought', id: 'expanded-hold' }, 'ui-click'],
+      [{ kind: 'skill-node-bought', id: 'expanded-hold' }, 'ui-click'],
       [{ kind: 'asteroid-destroyed', id: 0, x: 0, y: 0 }, 'debris'],
       [{ kind: 'gate-travel', sectorName: 'Inner Rim' }, 'gate-whoosh'],
       [{ kind: 'mission-complete', missionId: 'm01' }, 'mission-complete'],
@@ -226,13 +226,18 @@ describe('derivePresentationFrame', () => {
     expect(derivePresentationFrame(docked, docked, OPTIONS).cues).toEqual([]);
   });
 
-  it('fires upgrade-bought for newly owned upgrades', () => {
+  it('fires skill-node-bought when a skill node rank increases', () => {
     const before = baseSnapshot();
-    const after = baseSnapshot({ ownedUpgrades: { 'expanded-hold': true } });
+    const ranks = { ...before.progression.nodeRanks, 'expanded-hold': 1 };
+    const after = baseSnapshot({
+      progression: { ...before.progression, nodeRanks: ranks },
+    });
     expect(derivePresentationFrame(before, after, OPTIONS).cues).toEqual([
-      { kind: 'upgrade-bought', id: 'expanded-hold' },
+      { kind: 'skill-node-bought', id: 'expanded-hold' },
     ]);
     expect(derivePresentationFrame(after, after, OPTIONS).cues).toEqual([]);
+    // A respec lowering ranks is not a purchase cue.
+    expect(derivePresentationFrame(after, before, OPTIONS).cues).toEqual([]);
   });
 
   it('fires asteroid-destroyed when an active asteroid becomes inactive', () => {

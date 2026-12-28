@@ -73,7 +73,7 @@ body {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  min-width: 140px;
+  min-width: 150px;
   padding: 6px 14px 5px;
   border: 3px solid var(--ink);
   border-radius: 14px;
@@ -86,6 +86,10 @@ body {
   background: var(--amber);
 }
 
+.hud-chip-points {
+  background: #ffc98f;
+}
+
 .hud-chip-hull {
   flex-wrap: wrap;
   padding-bottom: 8px;
@@ -94,6 +98,10 @@ body {
 .hud-chip-hull .hull-bar {
   flex-basis: 100%;
   margin-left: 0;
+}
+
+.hud-chip-level {
+  background: #d9f2ff;
 }
 
 .hud-chip-sector {
@@ -116,6 +124,14 @@ body {
   letter-spacing: 0.02em;
 }
 
+.hud-chip-xp {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: #4a5b78;
+  white-space: nowrap;
+}
+
 .hull-bar {
   width: 180px;
   height: 8px;
@@ -131,6 +147,12 @@ body {
   width: 100%;
   background: var(--teal);
   transition: width 0.12s linear;
+}
+
+.hud-skill-button {
+  position: absolute;
+  top: 306px;
+  left: 18px;
 }
 
 /* ---------- Prompts, warnings, hint and labels ---------- */
@@ -316,63 +338,10 @@ body {
   color: #21314f;
 }
 
-.upgrade-list,
 .recipe-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.upgrade-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 2px solid rgba(11, 18, 32, 0.85);
-  border-radius: 12px;
-  background: #fffdf5;
-  box-shadow: 0 2px 0 rgba(11, 18, 32, 0.85);
-}
-
-.upgrade-name,
-.recipe-name {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.upgrade-desc,
-.recipe-desc {
-  margin-top: 2px;
-  color: #4a5b78;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.upgrade-cost {
-  color: #a3551f;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.owned-badge,
-.tier-badge {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: var(--teal);
-  color: var(--ink);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.tier-badge {
-  background: var(--amber);
 }
 
 .recipe-row {
@@ -387,12 +356,39 @@ body {
   box-shadow: 0 2px 0 rgba(11, 18, 32, 0.85);
 }
 
+.recipe-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.recipe-desc {
+  margin-top: 2px;
+  color: #4a5b78;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .recipe-detail {
   margin-top: 3px;
   color: #21314f;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
+}
+
+.tier-badge,
+.owned-badge,
+.skill-node-rank {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .recipe-actions,
@@ -417,10 +413,18 @@ body {
   font-weight: 600;
 }
 
+.dock-actions,
 .dock-footer {
   display: flex;
   justify-content: flex-end;
+  gap: 10px;
   padding: 6px 24px 22px;
+}
+
+.dock-footer button.btn-ghost,
+.dock-actions > button:last-child {
+  background: transparent;
+  box-shadow: 0 3px 0 rgba(11, 18, 32, 0.55);
 }
 
 button {
@@ -473,12 +477,178 @@ button:disabled {
   box-shadow: 0 3px 0 rgba(11, 18, 32, 0.55);
 }
 
+/* ---------- Skill tree screen ---------- */
+
+.skilltree-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 40%, rgba(22, 35, 61, 0.55), rgba(4, 7, 15, 0.82));
+  pointer-events: auto;
+}
+
+.skilltree-panel {
+  width: min(1040px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border: 3px solid var(--ink);
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 8px 0 var(--ink), 0 22px 44px rgba(0, 0, 0, 0.45);
+}
+
+.skilltree-panel h2 {
+  margin: 0;
+  padding: 16px 22px 14px;
+  border-bottom: 3px solid var(--ink);
+  border-radius: 16px 16px 0 0;
+  background: var(--amber);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.skilltree-summary {
+  padding: 10px 22px;
+  border-bottom: 2px dashed rgba(11, 18, 32, 0.25);
+  color: #21314f;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.skilltree-branches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 14px 22px 4px;
+}
+
+.skilltree-branch h3 {
+  margin: 0 0 8px;
+  color: var(--coral);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.skill-node {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 2px solid rgba(11, 18, 32, 0.85);
+  border-radius: 12px;
+  background: #fffdf5;
+  box-shadow: 0 2px 0 rgba(11, 18, 32, 0.85);
+}
+
+.skill-node.owned {
+  background: #e9fbf7;
+  border-color: #147a6e;
+}
+
+.skill-node.selected {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.skill-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.skill-node-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.skill-node-desc {
+  margin-top: 3px;
+  color: #3b4d6c;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.skill-node-meta {
+  margin-top: 4px;
+  color: #4a5b78;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.skill-node-reason {
+  margin-top: 3px;
+  color: #a3551f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.skill-node-reason:empty {
+  display: none;
+}
+
+.skill-node-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.skill-node-cost {
+  color: #a3551f;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.skill-node-action button {
+  padding: 6px 12px 5px;
+  font-size: 11px;
+}
+
+.skilltree-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 22px 20px;
+  border-top: 2px dashed rgba(11, 18, 32, 0.25);
+}
+
+.skilltree-respec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.skilltree-reason {
+  color: #a3551f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.skilltree-footer button.selected {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
 /* ---------- Audio settings popover ---------- */
 
 .audio-settings {
   position: absolute;
-  top: 214px;
-  left: 18px;
+  top: 306px;
+  left: 160px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

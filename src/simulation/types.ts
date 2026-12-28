@@ -7,9 +7,74 @@ export interface Vec2 {
 
 export type DeviceKind = 'keyboard' | 'gamepad';
 
-export type UpgradeKind = 'ship' | 'tool';
+export type SkillBranchId = 'ship' | 'tool' | 'trade';
 
-export type UpgradeStat = 'cargoCapacity' | 'miningRate';
+export type SkillStat =
+  | 'cargoCapacity'
+  | 'thrustAcceleration'
+  | 'maxSpeed'
+  | 'hullMax'
+  | 'miningRange'
+  | 'miningArcDegrees'
+  | 'miningRate'
+  | 'sellPriceMultiplier'
+  | 'refineryYield'
+  | 'contractRewardMultiplier';
+
+export interface SkillEffect {
+  stat: SkillStat;
+  add?: number;
+  multiplier?: number;
+}
+
+export interface SkillBranchDef {
+  id: SkillBranchId;
+  name: string;
+}
+
+export interface SkillNodeDef {
+  id: string;
+  branch: SkillBranchId;
+  name: string;
+  description: string;
+  tier: number;
+  requiredLevel: number;
+  maxRank: number;
+  requires: string | null;
+  pointCostPerRank: number;
+  effect: SkillEffect[];
+}
+
+export interface SkillStats {
+  cargoCapacity: number;
+  thrustAcceleration: number;
+  maxSpeed: number;
+  hullMax: number;
+  miningRange: number;
+  miningArcDegrees: number;
+  miningRate: number;
+  sellPriceMultiplier: number;
+  refineryYield: number;
+  contractRewardMultiplier: number;
+}
+
+export interface ProgressionConfig {
+  xp: {
+    missionComplete: number;
+    miningPerOre: number;
+    craftingPerItem: number;
+  };
+  /** Cumulative total XP needed for each level; index 0 is level 1 (0 XP). */
+  xpThresholds: number[];
+  skillPointsPerLevel: number;
+  startingSkillPoints: number;
+  respec: {
+    baseCost: number;
+    costPerPoint: number;
+  };
+  branches: SkillBranchDef[];
+  nodes: SkillNodeDef[];
+}
 
 export type CharacterId = 'nine' | 'marrow' | 'vess';
 
@@ -87,19 +152,6 @@ export interface HullConfig {
   repairCostPerUnit: number;
   towCargoLossFraction: number;
   towRestoredHullFraction: number;
-}
-
-export interface UpgradeDef {
-  id: string;
-  kind: UpgradeKind;
-  name: string;
-  description: string;
-  cost: number;
-  effect: {
-    stat: UpgradeStat;
-    add?: number;
-    multiplier?: number;
-  };
 }
 
 export interface AsteroidSlot {
@@ -260,7 +312,7 @@ export interface GameConfig {
   economy: {
     startingCredits: number;
   };
-  upgrades: UpgradeDef[];
+  progression: ProgressionConfig;
   hull: HullConfig;
   input: {
     gamepadDeadzone: number;

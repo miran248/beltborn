@@ -20,17 +20,32 @@ const config = defaultConfig;
 const sim = new Simulation(config);
 const renderer = new GameRenderer(canvas, config);
 const audio = new AudioEngine(config);
+const input = new InputController(config, canvas);
 const hud = new Hud(config, {
   onSellAll: () => {
     audio.playSfx('ui-click');
     sim.sellAll();
   },
-  onBuyUpgrade: (id) => {
-    audio.playSfx('ui-click');
-    sim.buyUpgrade(id);
-  },
   onUndock: () => {
     sim.undock();
+  },
+  onBuySkillNode: (id) => {
+    audio.playSfx('ui-click');
+    sim.buySkillNode(id);
+  },
+  onRespec: () => {
+    audio.playSfx('ui-click');
+    sim.respecSkillTree();
+  },
+  onOpenSkillTree: () => {
+    audio.playSfx('ui-click');
+    input.clearGameplayEdges();
+    sim.openSkillTree();
+  },
+  onCloseSkillTree: () => {
+    audio.playSfx('ui-click');
+    input.clearGameplayEdges();
+    sim.closeSkillTree();
   },
   onRefine: (recipeId) => {
     audio.playSfx('ui-click');
@@ -57,7 +72,6 @@ const storyUi = new StoryUi({
     sim.acceptGeneratedOrder(id);
   },
 });
-const input = new InputController(config, canvas);
 const screenToWorld = (clientX: number, clientY: number) =>
   renderer.screenToWorld(clientX, clientY);
 
@@ -75,11 +89,16 @@ function frame(now: number): void {
   const elapsed = Math.min(Math.max(0, (now - lastTime) / 1000), 0.25);
   lastTime = now;
 
-  const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
+  const beforeSnapshot = sim.getSnapshot();
+  input.setOverlayOpen(beforeSnapshot.progression.skillTreeOpen);
+  input.setDocked(beforeSnapshot.docked);
+  input.setBlockingDialogue(beforeSnapshot.story?.blockingDialogue === true);
+  const sampled = input.sample(beforeSnapshot.ship, screenToWorld);
   if (!audio.unlocked && sampled.activeDevice === 'gamepad' && now >= nextGamepadUnlockAttempt) {
     nextGamepadUnlockAttempt = now + 1000;
     void audio.unlock();
   }
+  const uiNav = input.consumeUiNav();
   hud.handleMenuEdges({
     up: sampled.menuUp === true,
     down: sampled.menuDown === true,
@@ -91,7 +110,12 @@ function frame(now: number): void {
   let stepped = false;
   while (accumulator >= config.fixedTimestep) {
     const tickInput = stepped
-      ? { ...sampled, interactPressed: false, cancelPressed: false }
+      ? {
+          ...sampled,
+          interactPressed: false,
+          cancelPressed: false,
+          skillTreePressed: false,
+        }
       : sampled;
     sim.tick(tickInput, config.fixedTimestep);
     accumulator -= config.fixedTimestep;
@@ -105,12 +129,11 @@ function frame(now: number): void {
   const presentationFrame = derivePresentationFrame(previousSnapshot, snapshot, frameOptions);
   previousSnapshot = snapshot;
 
-  input.setDocked(snapshot.docked);
-  input.setBlockingDialogue(snapshot.story?.blockingDialogue === true);
   renderer.render(snapshot, presentationFrame);
   audio.applyFrame(presentationFrame);
   audio.setMusic(musicTrackForChapter(snapshot.chapter, snapshot.postGame));
   hud.update(snapshot);
+  hud.handleUiNav(uiNav);
   storyUi.update(snapshot);
   hud.updateStationLabel(
     renderer.projectToScreen(snapshot.station.x, snapshot.station.y),

@@ -13,7 +13,7 @@ export type PresentationCue =
   | { kind: 'cargo-sold'; credits: number }
   | { kind: 'docked' }
   | { kind: 'undocked' }
-  | { kind: 'upgrade-bought'; id: string }
+  | { kind: 'skill-node-bought'; id: string }
   | { kind: 'asteroid-destroyed'; id: number; x: number; y: number }
   | { kind: 'gate-travel'; sectorName: string }
   | { kind: 'mission-complete'; missionId: string }
@@ -104,9 +104,10 @@ export function derivePresentationFrame(
     cues.push({ kind: 'undocked' });
   }
 
-  for (const [id, owned] of Object.entries(next.ownedUpgrades)) {
-    if (owned && previous.ownedUpgrades[id] !== true) {
-      cues.push({ kind: 'upgrade-bought', id });
+  for (const [id, rank] of Object.entries(next.progression.nodeRanks)) {
+    const before = previous.progression.nodeRanks[id] ?? 0;
+    if (rank > before) {
+      cues.push({ kind: 'skill-node-bought', id });
     }
   }
 
