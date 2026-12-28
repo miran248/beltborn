@@ -15,10 +15,10 @@ beltborn is a single-player, top-down 2D space mining and trading game built wit
 
 ## Structure
 
-- `src/config.ts` — all tunable gameplay data: sector/view size, ship physics, station/dock radius, asteroid slots and respawn delay, mining range/arc/rate, cargo capacity, ore prices, starting credits, upgrade costs/effects, and input deadzone/mouse movement threshold.
+- `src/config.ts` — all tunable gameplay data: sector size and view padding, ship physics, station/dock radius, asteroid slots and respawn delay, mining range/arc/rate, cargo capacity, ore prices, starting credits, upgrade costs/effects, and input deadzone/mouse movement threshold.
 - `src/simulation/` — pure, deterministic fixed-timestep core with no Three.js or DOM imports. `types.ts` holds the data model and `GameConfig`; `inputMode.ts` holds the pure last-device-wins `resolveActiveDevice` rule; `simulation.ts` holds `Simulation` (`tick`, `sellAll`, `buyUpgrade`, `undock`, `getSnapshot`).
 - `src/input/inputController.ts` — browser keyboard+mouse and standard-mapping gamepad adapter producing `TickInput` snapshots. Polls the gamepad, applies the deadzone and mouse-movement threshold for layout switching, latches one-shot dock/cancel actions, and keeps both layouts at action parity.
-- `src/render/gameRenderer.ts` — Three.js renderer: generated star field, outlined ship, faceted asteroids, hex/ring belt station marker, mining beam, aim reticle, and a follow camera with slight velocity look-ahead. Exposes `screenToWorld` and `projectToScreen`.
+- `src/render/gameRenderer.ts` — Three.js renderer: generated star field, outlined ship, faceted asteroids, hex/ring belt station marker, mining beam, aim reticle, and a fixed camera that fits the whole sector to the window. Exposes `screenToWorld` and `projectToScreen`.
 - `src/ui/hud.ts`, `src/style.css` — DOM HUD showing credits, cargo, active-layout control hint and dock prompt; the DOM station label; and the dock overlay with Sell all, the two Upgrades and Undock.
 - `src/main.ts` — wiring: fixed-timestep accumulator loop, input sampling once per frame with one-shot dock/cancel edges consumed by the first simulation step, then renderer and HUD updates.
 - `tests/` — headless Vitest suites covering input-mode switching, mining/cargo/respawn, economy/upgrades, docking/pause and flight/boundary/collisions.

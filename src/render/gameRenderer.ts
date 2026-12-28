@@ -68,17 +68,17 @@ export class GameRenderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene.background = new THREE.Color(0x05070d);
 
-    const height = config.view.height;
-    const referenceWidth = config.view.referenceWidth;
+    const worldWidth = config.sector.width;
+    const worldHeight = config.sector.height;
     this.camera = new THREE.OrthographicCamera(
-      -referenceWidth / 2,
-      referenceWidth / 2,
-      height / 2,
-      -height / 2,
+      -worldWidth / 2,
+      worldWidth / 2,
+      worldHeight / 2,
+      -worldHeight / 2,
       0.1,
       100,
     );
-    this.camera.position.set(config.ship.spawn.x, config.ship.spawn.y, 10);
+    this.camera.position.set(worldWidth / 2, worldHeight / 2, 10);
     this.camera.updateMatrixWorld(true);
 
     this.addStars(config);
@@ -152,14 +152,6 @@ export class GameRenderer {
     this.shipGroup.position.set(ship.x, ship.y, 0);
     this.shipGroup.rotation.z = ship.angle;
 
-    const lookAhead = this.config.ship.lookAheadSeconds;
-    this.camera.position.set(
-      ship.x + ship.vx * lookAhead,
-      ship.y + ship.vy * lookAhead,
-      10,
-    );
-    this.camera.updateMatrixWorld(true);
-
     const flashDuration = this.config.mining.flashDuration;
     const shakeAmplitude = this.config.mining.shakeAmplitude;
     for (const asteroid of snapshot.asteroids) {
@@ -218,9 +210,12 @@ export class GameRenderer {
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.renderer.setSize(width, height);
-    const viewHeight = this.config.view.height;
-    const aspect = width / Math.max(1, height);
-    const viewWidth = viewHeight * aspect;
+    const padding = this.config.view.padding;
+    const worldWidth = this.config.sector.width + padding * 2;
+    const worldHeight = this.config.sector.height + padding * 2;
+    const scale = Math.min(width / worldWidth, height / worldHeight);
+    const viewWidth = width / scale;
+    const viewHeight = height / scale;
     this.camera.left = -viewWidth / 2;
     this.camera.right = viewWidth / 2;
     this.camera.top = viewHeight / 2;
@@ -263,7 +258,7 @@ export class GameRenderer {
     const group = new THREE.Group();
     const fill = new THREE.Mesh(
       polygonGeometry(points),
-      new THREE.MeshBasicMaterial({ color: 0x22314d }),
+      new THREE.MeshBasicMaterial({ color: 0x3a639c }),
     );
     const outline = new THREE.LineLoop(
       loopGeometry(points),

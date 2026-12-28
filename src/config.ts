@@ -25,8 +25,7 @@ export function createDefaultConfig(): GameConfig {
       height: 1200,
     },
     view: {
-      height: 450,
-      referenceWidth: 800,
+      padding: 60,
     },
     ship: {
       radius: 12,
@@ -34,7 +33,6 @@ export function createDefaultConfig(): GameConfig {
       thrustAcceleration: 340,
       drag: 0.55,
       maxSpeed: 240,
-      lookAheadSeconds: 0.18,
     },
     station: {
       id: 'belt-station',

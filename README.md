@@ -15,8 +15,8 @@ npm test       # run headless Vitest simulation tests
 
 ## Controls
 
-- **Keyboard + mouse:** `WASD` thrust · mouse aim · hold left mouse button to mine · `E` dock/undock · `Esc` close dock overlay
-- **Gamepad (standard mapping):** left stick thrust · right stick aim · hold `RT` to mine · `A` dock/undock · `B` close dock overlay
+- **Keyboard + mouse:** `WASD` thrust relative to the ship's facing (`W` forward, `S` back, `A`/`D` strafe) · mouse aim · hold left mouse button to mine · `E` dock/undock · `Esc` close dock overlay
+- **Gamepad (standard mapping):** left stick thrust relative to the ship's facing · right stick aim · hold `RT` to mine · `A` dock/undock · `B` close dock overlay
 
 The active layout switches immediately to the last device you used, and the HUD hint line updates to match.
 

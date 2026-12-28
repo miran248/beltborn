@@ -68,43 +68,49 @@ export class InputController {
       this.previousButtons = [];
     }
 
-    let thrust: Vec2 = { x: 0, y: 0 };
+    // Thrust is gathered in the ship's frame: x = strafe right, y = forward.
+    let localThrust: Vec2 = { x: 0, y: 0 };
     let aimDirection: Vec2 | null = null;
-    let aimPoint: Vec2 | null = null;
     let mine = false;
 
     if (this.activeDevice === 'keyboard') {
       const x = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
       const y = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-      thrust = this.normalizeThrust(x, y);
+      localThrust = this.normalizeThrust(x, y);
       const world = screenToWorld(this.mouseClientX, this.mouseClientY);
-      aimPoint = world;
       const dx = world.x - ship.x;
       const dy = world.y - ship.y;
-      if (Math.hypot(dx, dy) > 1e-6) {
-        aimDirection = { x: dx, y: dy };
+      const distance = Math.hypot(dx, dy);
+      if (distance > 1e-6) {
+        aimDirection = { x: dx / distance, y: dy / distance };
       }
       mine = this.mouseDown;
     } else if (pad) {
-      thrust = this.applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0));
+      localThrust = this.applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0));
       const right = this.applyDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0));
       const rightLength = Math.hypot(right.x, right.y);
       if (rightLength > 1e-6) {
-        const direction = { x: right.x / rightLength, y: right.y / rightLength };
-        aimDirection = direction;
-        aimPoint = {
-          x: ship.x + direction.x * this.config.mining.aimReticleDistance,
-          y: ship.y + direction.y * this.config.mining.aimReticleDistance,
-        };
-      } else {
-        aimPoint = {
-          x: ship.x + Math.cos(ship.angle) * this.config.mining.aimReticleDistance,
-          y: ship.y + Math.sin(ship.angle) * this.config.mining.aimReticleDistance,
-        };
+        aimDirection = { x: right.x / rightLength, y: right.y / rightLength };
       }
       const rightTrigger = pad.buttons[7];
       mine = rightTrigger ? rightTrigger.pressed || rightTrigger.value > 0.5 : false;
     }
+
+    const facing = aimDirection
+      ? Math.atan2(aimDirection.y, aimDirection.x)
+      : ship.angle;
+    const cos = Math.cos(facing);
+    const sin = Math.sin(facing);
+    // Rotate the local stick into world space: forward = (cos, sin), right = (sin, -cos).
+    const thrust: Vec2 = {
+      x: cos * localThrust.y + sin * localThrust.x,
+      y: sin * localThrust.y - cos * localThrust.x,
+    };
+    const reticle = this.config.mining.aimReticleDistance;
+    const aimPoint: Vec2 = {
+      x: ship.x + cos * reticle,
+      y: ship.y + sin * reticle,
+    };
 
     return {
       thrust,
