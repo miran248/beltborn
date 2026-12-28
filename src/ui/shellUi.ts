@@ -84,9 +84,9 @@ export class ShellUi {
     } else if (state.screen === 'confirm-new-game') {
       this.root.append(this.buildConfirm(items));
     } else if (state.screen === 'settings') {
-      this.root.append(this.buildPanel('Settings', items, true));
+      this.root.append(this.buildPanel('Settings', items));
     } else if (state.screen === 'paused') {
-      this.root.append(this.buildPanel('Paused', items, true));
+      this.root.append(this.buildPanel('Paused', items));
     }
   }
 
@@ -141,11 +141,7 @@ export class ShellUi {
     return screen;
   }
 
-  private buildPanel(
-    headingText: string,
-    items: ShellItem[],
-    showHints: boolean,
-  ): HTMLElement {
+  private buildPanel(headingText: string, items: ShellItem[]): HTMLElement {
     const screen = document.createElement('div');
     screen.className = 'shell-screen shell-modal';
     const panel = document.createElement('div');
@@ -165,18 +161,16 @@ export class ShellUi {
     }
     panel.append(heading, list);
 
-    if (showHints) {
-      const hints = document.createElement('div');
-      hints.className = 'shell-hints';
-      this.keyboardHints = document.createElement('div');
-      this.keyboardHints.className = 'shell-hints-device';
-      this.keyboardHints.textContent = KEYBOARD_HINTS.join(' · ');
-      this.gamepadHints = document.createElement('div');
-      this.gamepadHints.className = 'shell-hints-device';
-      this.gamepadHints.textContent = GAMEPAD_HINTS.join(' · ');
-      hints.append(this.keyboardHints, this.gamepadHints);
-      panel.append(hints);
-    }
+    const hints = document.createElement('div');
+    hints.className = 'shell-hints';
+    this.keyboardHints = document.createElement('div');
+    this.keyboardHints.className = 'shell-hints-device';
+    this.keyboardHints.textContent = KEYBOARD_HINTS.join(' · ');
+    this.gamepadHints = document.createElement('div');
+    this.gamepadHints.className = 'shell-hints-device';
+    this.gamepadHints.textContent = GAMEPAD_HINTS.join(' · ');
+    hints.append(this.keyboardHints, this.gamepadHints);
+    panel.append(hints);
 
     screen.append(panel);
     return screen;

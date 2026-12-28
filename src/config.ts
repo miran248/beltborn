@@ -544,6 +544,7 @@ export function createDefaultConfig(): GameConfig {
 
   const progression: ProgressionConfig = {
     xpThresholds: [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000],
+    startingLevel: 1,
     skillPointsPerLevel: 1,
     skillPointsAtStart: 0,
     miningXpPerUnit: 1,
@@ -553,6 +554,7 @@ export function createDefaultConfig(): GameConfig {
   };
 
   const missions: MissionConfig = {
+    startingChapter: 1,
     chapters: [
       { chapter: 1, title: 'Station revival' },
       { chapter: 2, title: 'Outer sectors' },

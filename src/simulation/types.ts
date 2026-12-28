@@ -142,6 +142,8 @@ export interface SkillNodeDef {
 export interface ProgressionConfig {
   /** Cumulative total XP needed to reach level index + 2. */
   xpThresholds: number[];
+  /** Level a fresh run starts at. */
+  startingLevel: number;
   skillPointsPerLevel: number;
   skillPointsAtStart: number;
   miningXpPerUnit: number;
@@ -185,6 +187,8 @@ export interface ChapterDef {
 }
 
 export interface MissionConfig {
+  /** Chapter a fresh run starts at. */
+  startingChapter: number;
   chapters: ChapterDef[];
   missions: MissionDef[];
   sideOrders: {

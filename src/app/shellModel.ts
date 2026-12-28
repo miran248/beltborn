@@ -7,7 +7,6 @@ export interface ShellState {
   focus: number;
   settings: VolumeSettings;
   hasSave: boolean;
-  settingsReturn: 'title' | 'paused';
   message: string | null;
 }
 
@@ -24,9 +23,7 @@ export type ShellEvent =
   | { type: 'confirm' }
   | { type: 'back' }
   | { type: 'set-slider'; id: 'music' | 'sfx'; value: number }
-  | { type: 'set-has-save'; hasSave: boolean }
-  | { type: 'set-message'; message: string | null }
-  | { type: 'set-settings'; settings: VolumeSettings };
+  | { type: 'set-has-save'; hasSave: boolean };
 
 export interface ShellItem {
   id: string;
@@ -64,7 +61,6 @@ export function initialShellState(
       sfx: clampVolume(settings.sfx),
     },
     hasSave,
-    settingsReturn: 'title',
     message: null,
   };
 }
@@ -219,7 +215,6 @@ export function reduceShell(state: ShellState, event: ShellEvent): ShellResult {
         }
         if (item.id === 'settings') {
           next.screen = 'settings';
-          next.settingsReturn = 'title';
           next.focus = 0;
           return { state: next, effects: [] };
         }
@@ -242,7 +237,7 @@ export function reduceShell(state: ShellState, event: ShellEvent): ShellResult {
 
       if (state.screen === 'settings') {
         if (item.id === 'back') {
-          next.screen = state.settingsReturn;
+          next.screen = 'title';
           next.focus = 0;
           return { state: next, effects: [] };
         }
@@ -272,7 +267,7 @@ export function reduceShell(state: ShellState, event: ShellEvent): ShellResult {
         case 'title':
           return cloneState(state);
         case 'settings':
-          next.screen = state.settingsReturn;
+          next.screen = 'title';
           next.focus = 0;
           return { state: next, effects: [] };
         case 'paused':
@@ -288,17 +283,6 @@ export function reduceShell(state: ShellState, event: ShellEvent): ShellResult {
           next.focus = 0;
           return { state: next, effects: [] };
       }
-    }
-
-    case 'set-message':
-      return { state: { ...state, settings: { ...state.settings }, message: event.message }, effects: [] };
-
-    case 'set-settings': {
-      const settings: VolumeSettings = {
-        music: clampVolume(event.settings.music),
-        sfx: clampVolume(event.settings.sfx),
-      };
-      return { state: { ...state, settings }, effects: [] };
     }
 
     case 'set-has-save': {

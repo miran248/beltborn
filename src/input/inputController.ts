@@ -74,19 +74,11 @@ export class InputController {
     this.pendingInteract = false;
   }
 
-  consumeCancel(): void {
-    this.pendingCancel = false;
-  }
-
   /** Returns and clears the one-shot UI navigation edges latched since the last call. */
   takeUiActions(): UiAction[] {
     const actions = this.pendingUiActions;
     this.pendingUiActions = [];
     return actions;
-  }
-
-  clearUiActions(): void {
-    this.pendingUiActions = [];
   }
 
   sample(ship: ShipPose, screenToWorld: ScreenToWorld): TickInput {
@@ -160,8 +152,8 @@ export class InputController {
     const keyEvent = event as KeyboardEvent;
     this.keys.add(keyEvent.code);
     this.switchDevice({ kind: 'keyboardKey' });
-    const uiActions = uiActionsForKey(keyEvent.code, keyEvent.repeat);
-    if (uiActionsForKey(keyEvent.code, false).length > 0) {
+    const uiActions = uiActionsForKey(keyEvent.code);
+    if (uiActions.length > 0) {
       keyEvent.preventDefault();
     }
     if (!keyEvent.repeat) {

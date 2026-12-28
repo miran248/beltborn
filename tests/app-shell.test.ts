@@ -13,6 +13,9 @@ import {
   type ShellState,
 } from '../src/app/shellModel';
 import { SLIDER_STEP } from '../src/app/settingsModel';
+import { SaveStore, createMemoryStorage } from '../src/app/saveStore';
+import { createDefaultConfig } from '../src/config';
+import { Simulation } from '../src/simulation/simulation';
 
 const settings = { music: 0.5, sfx: 0.5 };
 
@@ -74,7 +77,6 @@ describe('app shell reducer', () => {
     expect(state.screen).toBe('title');
     expect(state.focus).toBe(0);
     expect(state.message).toBeNull();
-    expect(state.settingsReturn).toBe('title');
     const items = shellItems(state);
     expect(items.map((item) => item.id)).toEqual(['new-game', 'continue', 'settings']);
     expect(items.map((item) => item.label)).toEqual(['New game', 'Continue', 'Settings']);
@@ -149,7 +151,6 @@ describe('app shell reducer', () => {
     const title = choose(initialShellState(settings, true), 'settings');
     const opened = apply(title, { type: 'confirm' });
     expect(opened.state.screen).toBe('settings');
-    expect(opened.state.settingsReturn).toBe('title');
     expect(opened.state.focus).toBe(0);
     expect(opened.effects).toEqual([]);
 
@@ -243,21 +244,13 @@ describe('app shell reducer', () => {
     expect(pausedSfx.effects).toEqual([{ type: 'save-settings' }]);
   });
 
-  it('keeps focus valid when hasSave changes, updates message/settings and survives unknown ids', () => {
+  it('keeps focus valid when hasSave changes and survives unknown ids', () => {
     const saved = choose(initialShellState(settings, true), 'continue');
     expect(saved.focus).toBe(1);
     const noSave = apply(saved, { type: 'set-has-save', hasSave: false });
     expect(noSave.state.hasSave).toBe(false);
     expect(noSave.state.focus).toBe(0);
     expect(shellItems(noSave.state)[1]?.disabled).toBe(true);
-
-    const titleSettings = apply(noSave.state, { type: 'set-settings', settings: { music: 2, sfx: -1 } });
-    expect(titleSettings.state.settings).toEqual({ music: 1, sfx: 0 });
-
-    const message = apply(noSave.state, { type: 'set-message', message: 'Save discarded.' });
-    expect(message.state.message).toBe('Save discarded.');
-    const cleared = apply(message.state, { type: 'set-message', message: null });
-    expect(cleared.state.message).toBeNull();
 
     const unknown = apply(saved, { type: 'focus', id: 'missing-item' });
     expect(unknown.state.focus).toBe(1);
@@ -266,5 +259,42 @@ describe('app shell reducer', () => {
     const titleBack = apply(initialShellState(settings, false), { type: 'back' });
     expect(titleBack.state.screen).toBe('title');
     expect(titleBack.state).not.toBe(noSave.state);
+  });
+
+  it('confirmed New-game overwrite clears the save slot so Continue stays disabled', () => {
+    const store = new SaveStore(createMemoryStorage());
+    const state = new Simulation(createDefaultConfig()).getRunState();
+    expect(store.writeSave(state, '2026-12-28T12:00:00.000Z')).toBe(true);
+    expect(store.hasSave()).toBe(true);
+
+    const title = initialShellState(settings, store.hasSave());
+    expect(shellItems(title)[1]?.disabled).toBe(false);
+
+    const ask = apply(title, { type: 'confirm' });
+    expect(ask.state.screen).toBe('confirm-new-game');
+    expect(ask.effects).toEqual([]);
+
+    const overwrite = apply(ask.state, { type: 'confirm' });
+    expect(overwrite.state.screen).toBe('playing');
+    expect(overwrite.effects).toEqual([{ type: 'new-game' }]);
+
+    // What main.ts does for the new-game effect: drop the slot, then sync hasSave.
+    store.clearSave();
+    expect(store.hasSave()).toBe(false);
+    expect(store.loadSave()).toEqual({ status: 'empty' });
+    const playing = apply(overwrite.state, {
+      type: 'set-has-save',
+      hasSave: store.hasSave(),
+    }).state;
+    expect(playing.hasSave).toBe(false);
+
+    const paused = apply(playing, { type: 'back' }).state;
+    expect(paused.screen).toBe('paused');
+    const quit = apply(choose(paused, 'quit-to-title'), { type: 'confirm' });
+    expect(quit.state.screen).toBe('title');
+    expect(quit.effects).toEqual([{ type: 'quit-to-title' }]);
+    const items = shellItems(quit.state);
+    expect(items.find((item) => item.id === 'continue')?.disabled).toBe(true);
+    expect(items[quit.state.focus]?.disabled).toBe(false);
   });
 });

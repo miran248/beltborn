@@ -145,13 +145,17 @@ export class Simulation {
 
   constructor(config: GameConfig, initialState?: RunState) {
     this.config = config;
-    this.sectorId = config.sectors[0]?.id ?? 'home-belt';
+    const startingSector = config.sectors[0];
+    if (!startingSector) {
+      throw new Error('beltborn: config.sectors must define at least one sector');
+    }
+    this.sectorId = startingSector.id;
     this.cargoCapacity = config.cargo.capacity;
     this.credits = config.economy.startingCredits;
     this.miningRate = config.mining.baseRate;
     this.progression = {
       xp: 0,
-      level: 1,
+      level: config.progression.startingLevel,
       skillPoints: config.progression.skillPointsAtStart,
       skillRanks: {},
     };
@@ -160,7 +164,7 @@ export class Simulation {
       max: config.hazards.hull.max,
     };
     this.missions = {
-      chapter: 1,
+      chapter: config.missions.startingChapter,
       currentMissionId: null,
       completedMissionIds: [],
     };

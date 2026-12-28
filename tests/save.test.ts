@@ -11,6 +11,7 @@ import {
   SAVE_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
   SaveStore,
+  createBrowserStorage,
   createMemoryStorage,
   type StorageLike,
 } from '../src/app/saveStore';
@@ -181,6 +182,15 @@ describe('versioned run state save round-trip', () => {
       expect(badJson.message.length).toBeGreaterThan(0);
     }
 
+    for (const raw of ['42', '[]', 'null', '"save"']) {
+      const nonObject = deserializeRunState(raw);
+      expect(nonObject.ok).toBe(false);
+      if (!nonObject.ok) {
+        expect(nonObject.reason).toBe('invalid-state');
+        expect(nonObject.message).toMatch(/discard/i);
+      }
+    }
+
     const badField = deserializeRunState(
       JSON.stringify({
         schemaVersion: SAVE_SCHEMA_VERSION,
@@ -311,6 +321,21 @@ describe('SaveStore and settings adapter', () => {
       expect(loaded.savedAt).toBe('2026-12-28T12:00:00.000Z');
     }
 
+    store.clearSave();
+    expect(store.hasSave()).toBe(false);
+    expect(store.loadSave()).toEqual({ status: 'empty' });
+  });
+
+  it('falls back to in-memory storage when browser storage is unavailable', () => {
+    const store = new SaveStore(createBrowserStorage());
+    const state = new Simulation(campaignConfig()).getRunState();
+    expect(store.writeSave(state, '2026-12-28T12:00:00.000Z')).toBe(true);
+    expect(store.hasSave()).toBe(true);
+    const loaded = store.loadSave();
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') {
+      expect(loaded.state).toEqual(state);
+    }
     store.clearSave();
     expect(store.hasSave()).toBe(false);
     expect(store.loadSave()).toEqual({ status: 'empty' });

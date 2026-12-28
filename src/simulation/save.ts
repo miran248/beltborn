@@ -125,8 +125,8 @@ export function deserializeRunState(raw: string): DeserializeResult {
   if (!isRecord(parsed)) {
     return {
       ok: false,
-      reason: 'schema-mismatch',
-      message: `Save schema version is unsupported (expected ${SAVE_SCHEMA_VERSION}); the save was discarded.`,
+      reason: 'invalid-state',
+      message: 'Save data is not a save object; the save was discarded.',
     };
   }
 

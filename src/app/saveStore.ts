@@ -27,6 +27,27 @@ export function createMemoryStorage(): StorageLike {
   };
 }
 
+/**
+ * Resolves browser localStorage with a write probe, falling back to in-memory
+ * storage when localStorage is unavailable (private mode, disabled storage or a
+ * non-browser environment). Browser storage access stays inside this module.
+ */
+export function createBrowserStorage(
+  fallback: StorageLike = createMemoryStorage(),
+): StorageLike {
+  try {
+    if (typeof window === 'undefined') return fallback;
+    const storage = window.localStorage;
+    if (!storage) return fallback;
+    const probeKey = 'beltborn.storage-probe';
+    storage.setItem(probeKey, '1');
+    storage.removeItem(probeKey);
+    return storage;
+  } catch {
+    return fallback;
+  }
+}
+
 export const SAVE_STORAGE_KEY = 'beltborn.save';
 export const SETTINGS_STORAGE_KEY = 'beltborn.settings';
 

@@ -15,9 +15,10 @@ npm test       # run headless Vitest simulation tests
 
 ## Controls
 
-- **Keyboard + mouse:** `WASD` thrust relative to the ship's facing (`W` forward, `S` back, `A`/`D` strafe) · mouse aim · hold left mouse button to mine · `E` dock/undock · `Esc` pause / close overlays
-- **Gamepad (standard mapping):** left stick thrust relative to the ship's facing · right stick aim · hold `RT` to mine · `A` dock/undock · `B` pause / close overlays (`Start` also backs out / pauses)
-- **Menus (title, new-game confirm, settings, pause, dock overlay):** keyboard Arrow keys navigate, Left/Right adjust sliders, `Enter`/`Space` confirm, `Esc` back; gamepad D-pad navigates, Left/Right adjust sliders, `A` confirm, `B` back. Mouse clicks and hover work on every button and slider; the dock overlay also supports keyboard/gamepad focus navigation among its enabled controls.
+- **Keyboard + mouse:** `WASD` thrust relative to the ship's facing (`W` forward, `S` back, `A`/`D` strafe) · mouse aim · hold left mouse button to mine · `E` interact (dock while in range) · `Esc` pause / back out of overlays
+- **Gamepad (standard mapping):** left stick thrust relative to the ship's facing · right stick aim · hold `RT` to mine · `A` interact (dock while in range) · `B` pause / back out of overlays (`Start` also backs out / pauses)
+- **Menus (title, new-game confirm, settings, pause):** keyboard Arrow keys navigate, Left/Right adjust sliders, `Enter`/`Space` confirm, `Esc` back; gamepad D-pad navigates, Left/Right adjust sliders, `A` confirm, `B` back. Mouse clicks and hover work on every button and slider.
+- **Dock overlay (identical mapping on both layouts):** Arrow keys/D-pad move the highlight across Sell all, the Upgrades buttons and Undock; `Enter`/`Space` or `E`/`A` confirm the focused control (sell, buy or undock); `Esc` or `B` (`Start` also) backs out, which closes the overlay and undocks. Clicking or hovering with the mouse keeps working, and the Undock button also closes it.
 
 In both layouts aiming sets the ship's facing and the aim reticle sits in front of the ship's nose; thrust stays relative to the nose. The active layout switches immediately to the last device you used, and the HUD hint line and menu highlights update to match.
 
@@ -44,9 +45,9 @@ The playable simulation in this slice still runs the home-sector flight/mining/t
 
 - `src/config.ts` — all tunable campaign and gameplay data
 - `src/simulation/` — pure fixed-timestep logic, run-state/save code and snapshot types (no Three.js or DOM imports): `types.ts`, `simulation.ts`, `campaign.ts`, `save.ts`, `inputMode.ts`, `uiInput.ts`
-- `src/app/` — browser-independent app shell and settings models plus the storage adapter: `shellModel.ts`, `settingsModel.ts`, `saveStore.ts` (only this folder touches browser storage, through the `StorageLike` interface)
+- `src/app/` — browser-independent app shell, settings, frame input routing and storage adapter: `shellModel.ts`, `settingsModel.ts`, `frameRouter.ts`, `saveStore.ts` (only this folder touches browser storage, through the `StorageLike` interface and the `createBrowserStorage` factory)
 - `src/input/` — keyboard/mouse and gamepad adapter, latching one-shot dock/cancel and UI navigation edges (`takeUiActions`)
 - `src/render/` — Three.js orthographic renderer
 - `src/ui/` — DOM HUD and dock overlay (`hud.ts`), title/settings/pause screens (`shellUi.ts`) and reusable focus navigation (`focusNav.ts`)
-- `tests/` — headless Vitest suites for input-mode/UI-input parity, mining/cargo/respawn, economy/upgrades, docking, flight, campaign data model, save round-trip/auto-save and the app shell reducer
+- `tests/` — headless Vitest suites for input-mode/UI-input parity, frame input routing, mining/cargo/respawn, economy/upgrades, docking, flight, campaign data model, save round-trip/auto-save and the app shell reducer
 - `AGENTS.md` — project rules, structure and vocabulary

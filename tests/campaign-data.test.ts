@@ -226,6 +226,7 @@ describe('campaign data model', () => {
   it('defines progression, hazards, mission chapters and audio defaults', () => {
     expect(config.progression).toEqual({
       xpThresholds: [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000],
+      startingLevel: 1,
       skillPointsPerLevel: 1,
       skillPointsAtStart: 0,
       miningXpPerUnit: 1,
@@ -251,6 +252,7 @@ describe('campaign data model', () => {
       ionStorm: { damagePerSecond: 6 },
     });
 
+    expect(config.missions.startingChapter).toBe(1);
     expect(config.missions.chapters).toEqual([
       { chapter: 1, title: 'Station revival' },
       { chapter: 2, title: 'Outer sectors' },
