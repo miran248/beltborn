@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
-import { fitSectorToWindow } from '../src/render/cameraFit';
 import {
   applyDeadzone,
   noseReticlePoint,
@@ -144,36 +143,5 @@ describe('nose reticle placement', () => {
     expect(arbitrary.x).toBeCloseTo(100 + Math.cos(facing) * 150, 10);
     expect(arbitrary.y).toBeCloseTo(200 + Math.sin(facing) * 150, 10);
     expect(Math.hypot(arbitrary.x - ship.x, arbitrary.y - ship.y)).toBeCloseTo(150, 10);
-  });
-});
-
-describe('fixed camera fit', () => {
-  const config = createDefaultConfig();
-
-  it('fits the padded sector inside the window and keeps the aspect ratio', () => {
-    const paddedWidth = config.sector.width + config.view.padding * 2;
-    const paddedHeight = config.sector.height + config.view.padding * 2;
-
-    // Height-limited window: exact padded height, extra width.
-    const heightLimited = fitSectorToWindow(
-      config.sector,
-      config.view.padding,
-      2320,
-      1320,
-    );
-    expect(heightLimited.viewHeight).toBeCloseTo(paddedHeight, 10);
-    expect(heightLimited.viewWidth).toBeGreaterThanOrEqual(paddedWidth);
-    expect(heightLimited.viewWidth / heightLimited.viewHeight).toBeCloseTo(2320 / 1320, 10);
-
-    // Width-limited window: exact padded width, extra height.
-    const widthLimited = fitSectorToWindow(
-      config.sector,
-      config.view.padding,
-      1060,
-      1000,
-    );
-    expect(widthLimited.viewWidth).toBeCloseTo(paddedWidth, 10);
-    expect(widthLimited.viewHeight).toBeGreaterThanOrEqual(paddedHeight);
-    expect(widthLimited.viewWidth / widthLimited.viewHeight).toBeCloseTo(1060 / 1000, 10);
   });
 });

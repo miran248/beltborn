@@ -27,6 +27,12 @@ export interface SkillPurchaseContext {
   nodeRanks: Readonly<Record<string, number>>;
 }
 
+export interface SkillNodeStatus {
+  rank: number;
+  canBuy: boolean;
+  blockedReason: SkillPurchaseFailure | null;
+}
+
 export function levelFromXp(config: GameConfig, xp: number): LevelProgress {
   const thresholds = config.progression.xpThresholds;
   const totalXp = Math.max(0, xp);
@@ -134,6 +140,23 @@ export function canBuySkillNode(
     return { ok: false, reason: 'unknown-node' };
   }
   return checkSkillNodePurchase(node, context);
+}
+
+/** Per-node rank and purchase availability for the read-only UI snapshot. */
+export function skillNodeStatuses(
+  config: GameConfig,
+  context: SkillPurchaseContext,
+): Record<string, SkillNodeStatus> {
+  const statuses: Record<string, SkillNodeStatus> = {};
+  for (const node of config.progression.nodes) {
+    const result = checkSkillNodePurchase(node, context);
+    statuses[node.id] = {
+      rank: context.nodeRanks[node.id] ?? 0,
+      canBuy: result.ok,
+      blockedReason: result.ok ? null : result.reason,
+    };
+  }
+  return statuses;
 }
 
 export function baseSkillStats(config: GameConfig): SkillStats {

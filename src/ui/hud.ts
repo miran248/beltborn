@@ -1,17 +1,13 @@
 import type { GameConfig, SkillNodeDef } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
-import {
-  canBuySkillNode,
-  findSkillNode,
-  type SkillPurchaseFailure,
-} from '../simulation/progression';
+import type { SkillPurchaseFailure } from '../simulation/progression';
 import type { ScreenPoint } from '../render/gameRenderer';
 import type { UiNav } from '../input/inputController';
 
 export const KEYBOARD_HINT =
-  'WASD thrust · Mouse aim · LMB mine · E dock · K skills · M log';
+  'WASD thrust · Mouse aim · LMB mine · E dock/gate · K skills · M log';
 export const GAMEPAD_HINT =
-  'LS thrust · RS aim · RT mine · A dock · X skills · Y log';
+  'LS thrust · RS aim · RT mine · A dock/gate · X skills · Y log';
 
 export interface HudHandlers {
   onSellAll: () => void;
@@ -37,10 +33,13 @@ export class Hud {
   private readonly levelValue: HTMLSpanElement;
   private readonly xpValue: HTMLSpanElement;
   private readonly pointsValue: HTMLSpanElement;
+  private readonly sectorValue: HTMLSpanElement;
+  private readonly gatePrompt: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
+  private readonly panelTitle: HTMLHeadingElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
   private readonly skillTreeButton: HTMLButtonElement;
@@ -84,7 +83,11 @@ export class Hud {
     pointsLine.append('Skill points: ');
     this.pointsValue = document.createElement('span');
     pointsLine.append(this.pointsValue);
-    stats.append(creditsLine, cargoLine, levelLine, pointsLine);
+    const sectorLine = document.createElement('div');
+    sectorLine.append('Sector: ');
+    this.sectorValue = document.createElement('span');
+    sectorLine.append(this.sectorValue);
+    stats.append(creditsLine, cargoLine, levelLine, pointsLine, sectorLine);
 
     this.skillTreeButton = document.createElement('button');
     this.skillTreeButton.type = 'button';
@@ -95,12 +98,14 @@ export class Hud {
     this.dockPrompt = document.createElement('div');
     this.dockPrompt.className = 'hud-prompt hidden';
 
+    this.gatePrompt = document.createElement('div');
+    this.gatePrompt.className = 'hud-prompt hud-gate-prompt hidden';
+
     this.hint = document.createElement('div');
     this.hint.className = 'hud-hint';
 
     this.stationLabel = document.createElement('div');
     this.stationLabel.className = 'station-label hidden';
-    this.stationLabel.textContent = config.station.name;
 
     this.overlay = document.createElement('div');
     this.overlay.className = 'dock-overlay hidden';
@@ -109,7 +114,7 @@ export class Hud {
     panel.className = 'dock-panel';
 
     const title = document.createElement('h2');
-    title.textContent = config.station.name;
+    this.panelTitle = title;
     panel.append(title);
 
     const sellSection = document.createElement('section');
@@ -181,8 +186,7 @@ export class Hud {
         meta.className = 'skill-node-meta';
         const metaParts = [`Tier ${node.tier}`, `Level ${node.requiredLevel}`];
         if (node.requires !== null) {
-          const prerequisite = findSkillNode(config, node.requires);
-          metaParts.push(`Requires ${prerequisite?.name ?? node.requires}`);
+          metaParts.push(`Requires ${this.skillNodeName(node.requires)}`);
         }
         meta.textContent = metaParts.join(' · ');
 
@@ -252,6 +256,7 @@ export class Hud {
       stats,
       this.skillTreeButton,
       this.dockPrompt,
+      this.gatePrompt,
       this.hint,
       this.stationLabel,
       this.overlay,
@@ -273,6 +278,9 @@ export class Hud {
         ? `${progression.xpIntoLevel} XP (max)`
         : `${progression.xpIntoLevel} / ${progression.xpForNextLevel} XP`;
     this.pointsValue.textContent = String(progression.skillPoints);
+    this.sectorValue.textContent = snapshot.sector.name;
+    this.stationLabel.textContent = snapshot.station.name;
+    this.panelTitle.textContent = snapshot.station.name;
 
     const gamepad = snapshot.activeDevice === 'gamepad';
     this.hint.textContent = gamepad ? GAMEPAD_HINT : KEYBOARD_HINT;
@@ -288,6 +296,24 @@ export class Hud {
     );
 
     const sellMultiplier = snapshot.skillStats.sellPriceMultiplier;
+    const prompt = snapshot.gatePrompt;
+    const showGate =
+      prompt !== null && !snapshot.docked && !progression.skillTreeOpen;
+    this.gatePrompt.classList.toggle('hidden', !showGate);
+    this.gatePrompt.classList.toggle(
+      'gate-locked',
+      showGate && prompt !== null && !prompt.unlocked,
+    );
+    if (prompt && showGate) {
+      if (prompt.unlocked) {
+        this.gatePrompt.textContent = gamepad
+          ? `Press A to travel to ${prompt.destinationName}`
+          : `Press E to travel to ${prompt.destinationName}`;
+      } else {
+        this.gatePrompt.textContent =
+          `Gate to ${prompt.destinationName} sealed — opens at chapter ${prompt.requiredChapter}`;
+      }
+    }
     this.sellDetail.textContent = this.config.oreTypes
       .map((oreType) => {
         const units = snapshot.cargo.units[oreType.id] ?? 0;
@@ -297,7 +323,7 @@ export class Hud {
           `= ${total} credits`
         );
       })
-      .join(' · ');
+      .join('\n');
     this.sellButton.disabled = snapshot.cargo.used <= 0;
 
     const wasOpen = this.skillTreeVisible;
@@ -342,22 +368,18 @@ export class Hud {
       `skill point${progression.skillPoints === 1 ? '' : 's'} · ` +
       `${progression.xp} XP`;
 
-    const context = {
-      level: progression.level,
-      skillPoints: progression.skillPoints,
-      nodeRanks: progression.nodeRanks,
-    };
     for (const row of this.skillNodeRows) {
-      const rank = progression.nodeRanks[row.node.id] ?? 0;
+      const status = progression.nodeStatus[row.node.id];
+      const rank = status?.rank ?? 0;
       row.rankBadge.textContent = `${rank}/${row.node.maxRank}`;
       row.rowElement.classList.toggle('owned', rank > 0);
-      const result = canBuySkillNode(this.config, context, row.node.id);
-      row.button.disabled = !result.ok;
+      row.button.disabled = status ? !status.canBuy : true;
       row.button.textContent =
         rank >= row.node.maxRank ? 'Maxed' : 'Learn';
-      row.reason.textContent = result.ok
-        ? ''
-        : this.buyFailureText(result.reason, row.node);
+      row.reason.textContent =
+        status && status.blockedReason
+          ? this.buyFailureText(status.blockedReason, row.node)
+          : '';
     }
 
     const spent = progression.spentSkillPoints;
@@ -386,13 +408,8 @@ export class Hud {
         return 'Maxed';
       case 'level-too-low':
         return `Requires level ${node.requiredLevel}`;
-      case 'prerequisite-missing': {
-        const prerequisite =
-          node.requires !== null
-            ? findSkillNode(this.config, node.requires)
-            : undefined;
-        return `Requires ${prerequisite?.name ?? node.requires ?? 'prerequisite'}`;
-      }
+      case 'prerequisite-missing':
+        return `Requires ${this.skillNodeName(node.requires ?? 'prerequisite')}`;
       case 'insufficient-points':
         return `Needs ${node.pointCostPerRank} skill point${
           node.pointCostPerRank === 1 ? '' : 's'
@@ -400,6 +417,13 @@ export class Hud {
       case 'unknown-node':
         return '';
     }
+  }
+
+  private skillNodeName(nodeId: string): string {
+    return (
+      this.config.progression.nodes.find((node) => node.id === nodeId)?.name ??
+      nodeId
+    );
   }
 
   private maxBranchRows(): number {

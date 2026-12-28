@@ -89,36 +89,73 @@ export interface AsteroidSlot {
   radius: number;
 }
 
+export interface StationDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  dockRadius: number;
+}
+
+export interface GateDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  /** Radius of the gate ring; the ship is "inside the ring" at or below this distance. */
+  radius: number;
+  destinationSectorId: string;
+  /** Chapter progress needed to open the gate (0 = always open). */
+  requiredChapter: number;
+}
+
+export interface AsteroidFieldDef {
+  slots: AsteroidSlot[];
+  oreTypeId: string;
+  orePerAsteroid: number;
+  respawnDelay: number;
+}
+
+export interface SectorTheme {
+  background: number;
+  asteroidFill: number;
+  asteroidOutline: number;
+  asteroidFlash: number;
+  stationColor: number;
+  stationAccent: number;
+  gateColor: number;
+  gateLockedColor: number;
+  starColor: number;
+}
+
+export interface SectorDef {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  spawn: Vec2;
+  station: StationDef;
+  asteroids: AsteroidFieldDef;
+  gates: GateDef[];
+  theme: SectorTheme;
+}
+
 export interface GameConfig {
   fixedTimestep: number;
-  sector: {
-    width: number;
-    height: number;
-  };
+  startSectorId: string;
+  startingChapter: number;
+  sectors: SectorDef[];
   view: {
     padding: number;
+    tiltDegrees: number;
   };
   ship: {
     radius: number;
-    spawn: Vec2;
     thrustAcceleration: number;
     drag: number;
     maxSpeed: number;
     hullMax: number;
-  };
-  station: {
-    id: string;
-    name: string;
-    x: number;
-    y: number;
-    radius: number;
-    dockRadius: number;
-  };
-  asteroids: {
-    slots: AsteroidSlot[];
-    oreTypeId: string;
-    orePerAsteroid: number;
-    respawnDelay: number;
   };
   mining: {
     range: number;

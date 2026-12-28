@@ -6,38 +6,42 @@ import {
   deriveSkillStats,
   levelFromXp,
 } from '../src/simulation/progression';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
 function openFlightConfig() {
   const config = createDefaultConfig();
-  config.sector = { width: 20000, height: 20000 };
-  config.station = { ...config.station, x: 1800, y: 1100 };
-  config.ship.spawn = { x: 950, y: 600 };
-  config.asteroids.slots = [];
+  const sector = homeSector(config);
+  sector.width = 20000;
+  sector.height = 20000;
+  sector.station = { ...sector.station, x: 1800, y: 1100 };
+  sector.spawn = { x: 950, y: 600 };
+  sector.asteroids.slots = [];
   return config;
 }
 
 function miningConfig() {
   const config = openFlightConfig();
-  config.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 22 }];
+  homeSector(config).asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 22 }];
   return config;
 }
 
 function dockedConfig() {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1000, y: 600 };
-  config.ship.spawn = { x: 900, y: 600 };
-  config.asteroids.slots = [];
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1000, y: 600 };
+  sector.spawn = { x: 900, y: 600 };
+  sector.asteroids.slots = [];
   return config;
 }
 
 function saleConfig() {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1000, y: 600 };
-  config.ship.spawn = { x: 900, y: 600 };
-  config.asteroids.slots = [{ id: 0, x: 750, y: 600, radius: 20 }];
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1000, y: 600 };
+  sector.spawn = { x: 900, y: 600 };
+  sector.asteroids.slots = [{ id: 0, x: 750, y: 600, radius: 20 }];
   return config;
 }
 
@@ -250,6 +254,21 @@ describe('skill node purchase rules', () => {
     let snapshot = sim.getSnapshot();
     expect(snapshot.progression.skillPoints).toBe(2);
     expect(snapshot.progression.nodeRanks).toEqual({});
+    expect(snapshot.progression.nodeStatus['expanded-hold']).toEqual({
+      rank: 0,
+      canBuy: true,
+      blockedReason: null,
+    });
+    expect(snapshot.progression.nodeStatus['vector-thrusters']).toEqual({
+      rank: 0,
+      canBuy: false,
+      blockedReason: 'prerequisite-missing',
+    });
+    expect(snapshot.progression.nodeStatus['ablative-layer']).toEqual({
+      rank: 0,
+      canBuy: false,
+      blockedReason: 'level-too-low',
+    });
 
     expect(sim.buySkillNode('expanded-hold')).toEqual({ ok: true });
     snapshot = sim.getSnapshot();
@@ -268,6 +287,17 @@ describe('skill node purchase rules', () => {
     expect(sim.buySkillNode('expanded-hold')).toEqual({
       ok: false,
       reason: 'max-rank',
+    });
+    snapshot = sim.getSnapshot();
+    expect(snapshot.progression.nodeStatus['expanded-hold']).toEqual({
+      rank: 2,
+      canBuy: false,
+      blockedReason: 'max-rank',
+    });
+    expect(snapshot.progression.nodeStatus['thruster-tuning']).toEqual({
+      rank: 0,
+      canBuy: false,
+      blockedReason: 'insufficient-points',
     });
 
     sim.awardXp(450); // 700 total: level 5, 4 total points, 2 spent, 2 free
@@ -324,7 +354,7 @@ describe('skill node effects', () => {
     const rangeConfig = () => {
       const config = openFlightConfig();
       // Surface distance 188: inside 170 + 25 extended focus, outside base 170.
-      config.asteroids.slots = [{ id: 0, x: 740, y: 600, radius: 22 }];
+      homeSector(config).asteroids.slots = [{ id: 0, x: 740, y: 600, radius: 22 }];
       return config;
     };
     const base = new Simulation(rangeConfig());
@@ -351,7 +381,7 @@ describe('skill node effects', () => {
     const arcConfig = () => {
       const config = openFlightConfig();
       const angle = (22 * Math.PI) / 180;
-      config.asteroids.slots = [
+      homeSector(config).asteroids.slots = [
         {
           id: 0,
           x: 950 - 120 * Math.cos(angle),
@@ -561,8 +591,9 @@ describe('progression and story integration', () => {
 describe('skill tree screen pause', () => {
   it('opens the skill tree anywhere, pauses the simulation and closes on cancel or toggle', () => {
     const config = openFlightConfig();
-    config.ship.spawn = { x: 400, y: 300 };
-    config.asteroids.slots = [{ id: 0, x: 250, y: 300, radius: 24 }];
+    const sector = homeSector(config);
+    sector.spawn = { x: 400, y: 300 };
+    sector.asteroids.slots = [{ id: 0, x: 250, y: 300, radius: 24 }];
     const sim = new Simulation(config);
     const active = input({
       thrust: { x: 1, y: 0 },
@@ -606,8 +637,9 @@ describe('skill tree screen pause', () => {
 
   it('pauses story transmissions while the skill tree is open', () => {
     const config = openFlightConfig();
-    config.ship.spawn = { x: 400, y: 300 };
-    config.asteroids.slots = [];
+    const sector = homeSector(config);
+    sector.spawn = { x: 400, y: 300 };
+    sector.asteroids.slots = [];
     const sim = new Simulation(config);
     sim.startStory();
     const firstText = sim.getSnapshot().story?.activeMessage?.text;
