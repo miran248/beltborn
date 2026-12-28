@@ -2,23 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation } from '../src/simulation/simulation';
 import { computeTowCargoLoss, restoredHull } from '../src/simulation/hazards';
-import { input } from './helpers';
+import { homeSector, input, sectorById } from './helpers';
 
 const DT = 1 / 60;
 
 function stationConfig(credits = 100) {
   const config = createDefaultConfig();
-  config.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
-  config.asteroids.slots = [];
-  config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 950, y: 600 };
+  const sector = homeSector(config);
+  sector.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
+  sector.asteroids.slots = [];
+  sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 950, y: 600 };
   config.economy.startingCredits = credits;
   return config;
 }
 
 function damageAndDock(config: ReturnType<typeof stationConfig>): Simulation {
   // Debris field around the station damages the parked ship before docking.
-  config.hazards.debrisFields = [
+  homeSector(config).hazards.debrisFields = [
     { id: 'field', x: 1000, y: 600, radius: 200, damagePerSecond: 600 },
   ];
   const sim = new Simulation(config);
@@ -67,22 +68,24 @@ describe('station hull repair', () => {
 describe('tow on hull breach', () => {
   function towConfig() {
     const config = createDefaultConfig();
-    config.hazards = {
+    const sector = homeSector(config);
+    sector.hazards = {
       driftingRocks: [],
       debrisFields: [
         { id: 'trap', x: 820, y: 400, radius: 120, damagePerSecond: 6000 },
       ],
       ionStorms: [],
     };
-    config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-    config.ship.spawn = { x: 820, y: 600 };
-    config.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
+    sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    sector.spawn = { x: 820, y: 600 };
+    sector.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
     config.economy.startingCredits = 100;
     return config;
   }
 
   it('tows the ship to the home station, loses a cargo share and lets the run continue', () => {
     const config = towConfig();
+    const sector = homeSector(config);
     const sim = new Simulation(config);
     const mining = input({
       aimDirection: { x: -1, y: 0 },
@@ -107,6 +110,7 @@ describe('tow on hull breach', () => {
     expect(snapshot.towCount).toBe(1);
     expect(snapshot.docked).toBe(true);
     expect(snapshot.canDock).toBe(true);
+    expect(snapshot.sector.id).toBe('home-belt');
     expect(snapshot.hull).toEqual({ value: 25, max: 100 });
     expect(snapshot.cargo.units['ore']).toBe(7);
     expect(snapshot.cargo.used).toBe(7);
@@ -115,10 +119,10 @@ describe('tow on hull breach', () => {
     expect(snapshot.ship.vy).toBe(0);
     expect(snapshot.beam.active).toBe(false);
     const berthDistance = Math.hypot(
-      snapshot.ship.x - config.station.x,
-      snapshot.ship.y - config.station.y,
+      snapshot.ship.x - sector.station.x,
+      snapshot.ship.y - sector.station.y,
     );
-    expect(berthDistance).toBeLessThanOrEqual(config.station.dockRadius);
+    expect(berthDistance).toBeLessThanOrEqual(sector.station.dockRadius);
 
     // Towed ship is docked at home, so it can repair right away.
     expect(sim.repairHull()).toEqual({ ok: true, repaired: 75, cost: 75 });
@@ -137,6 +141,88 @@ describe('tow on hull breach', () => {
     expect(snapshot.ship.x).toBeGreaterThan(undockedX);
     expect(snapshot.hull.value).toBe(100);
     expect(snapshot.towCount).toBe(1);
+  });
+
+  it('tows across sectors to Belt Station 9 in the home sector', () => {
+    const config = createDefaultConfig();
+    config.economy.startingCredits = 100;
+    const home = homeSector(config);
+    const gate = home.gates.find(
+      (candidate) => candidate.destinationSectorId === 'inner-rim',
+    );
+    if (!gate) throw new Error('home rim gate missing');
+    home.spawn = { x: gate.x, y: gate.y };
+    const inner = sectorById(config, 'inner-rim');
+    inner.station = { ...inner.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    inner.spawn = { x: 820, y: 600 };
+    inner.asteroids.slots = [{ id: 0, x: 700, y: 600, radius: 40 }];
+    inner.hazards = {
+      driftingRocks: [],
+      debrisFields: [
+        { id: 'trap', x: 820, y: 400, radius: 120, damagePerSecond: 6000 },
+      ],
+      ionStorms: [],
+    };
+    const sim = new Simulation(config);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().sector.id).toBe('inner-rim');
+
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 700, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 400; i += 1) {
+      if (sim.getSnapshot().cargo.used >= 10) break;
+      sim.tick(mining, DT);
+    }
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.sector.id).toBe('inner-rim');
+    expect(snapshot.cargo.units['rimstone']).toBe(10);
+
+    const up = input({ thrust: { x: 0, y: -1 }, aimDirection: { x: 0, y: -1 } });
+    for (let i = 0; i < 300; i += 1) {
+      sim.tick(up, DT);
+      snapshot = sim.getSnapshot();
+      if (snapshot.towCount > 0) break;
+    }
+
+    expect(snapshot.towCount).toBe(1);
+    expect(snapshot.docked).toBe(true);
+    expect(snapshot.sector.id).toBe('home-belt');
+    expect(snapshot.sector.name).toBe('Home Belt');
+    expect(snapshot.station.id).toBe('belt-station');
+    expect(snapshot.station.name).toBe('Belt Station 9');
+    expect(snapshot.asteroids).toHaveLength(home.asteroids.slots.length);
+    expect(snapshot.gates.map((gate) => gate.id)).toEqual(
+      home.gates.map((gate) => gate.id),
+    );
+    expect(snapshot.hazards.driftingRocks.some((rock) => rock.id === 'home-rock-a')).toBe(
+      true,
+    );
+    expect(snapshot.hazards.debrisFields[0]?.id).toBe('home-debris-a');
+    expect(snapshot.hazards.ionStorms[0]?.id).toBe('home-storm-a');
+    expect(snapshot.hull).toEqual({ value: 25, max: 100 });
+    expect(snapshot.cargo.units['rimstone']).toBe(7);
+    expect(snapshot.lastTowCargoLost).toEqual({ rimstone: 3 });
+    const berthDistance = Math.hypot(
+      snapshot.ship.x - home.station.x,
+      snapshot.ship.y - home.station.y,
+    );
+    expect(berthDistance).toBeLessThanOrEqual(home.station.dockRadius);
+
+    // Repair at the home station and continue the run in the home belt.
+    expect(sim.repairHull()).toEqual({ ok: true, repaired: 75, cost: 75 });
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(false);
+    const undockedX = sim.getSnapshot().ship.x;
+    for (let i = 0; i < 30; i += 1) {
+      sim.tick(input({ thrust: { x: 1, y: 0 } }), DT);
+    }
+    snapshot = sim.getSnapshot();
+    expect(snapshot.ship.x).toBeGreaterThan(undockedX);
+    expect(snapshot.hull.value).toBe(100);
+    expect(snapshot.sector.id).toBe('home-belt');
   });
 
   it('computes the tow cargo share per item stack and rounds restored hull up', () => {

@@ -8,7 +8,7 @@ import {
   recipeOutputValue,
 } from '../src/simulation/refining';
 import type { OreType } from '../src/simulation/types';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
@@ -19,14 +19,15 @@ function refineryConfig(options: {
   oreTypeId?: string;
 } = {}) {
   const config = createDefaultConfig();
-  config.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
-  config.station = { ...config.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 950, y: 600 };
-  config.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 40 }];
+  const sector = homeSector(config);
+  sector.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
+  sector.station = { ...sector.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 950, y: 600 };
+  sector.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 40 }];
   if (options.capacity !== undefined) config.cargo.capacity = options.capacity;
   if (options.credits !== undefined) config.economy.startingCredits = options.credits;
   if (options.oreTypes) config.oreTypes = options.oreTypes;
-  if (options.oreTypeId) config.asteroids.oreTypeId = options.oreTypeId;
+  if (options.oreTypeId) sector.asteroids.oreTypeId = options.oreTypeId;
   return config;
 }
 
@@ -95,9 +96,10 @@ describe('refining chain and cargo space', () => {
       'hull-panel',
     ]);
     expect(config.recipes.length).toBe(4);
-    const maxOrePrice = Math.max(
-      ...config.oreTypes.map((oreType) => oreType.pricePerUnit),
-    );
+    // Any-ore recipes are priced against the base home-belt raw ore (5 credits).
+    const rawOrePrice =
+      config.oreTypes.find((oreType) => oreType.id === 'ore')?.pricePerUnit ??
+      Math.min(...config.oreTypes.map((oreType) => oreType.pricePerUnit));
     for (const recipe of config.recipes) {
       expect(itemPrice(config, recipe.output.itemId)).not.toBeNull();
       let inputValue = 0;
@@ -105,7 +107,7 @@ describe('refining chain and cargo space', () => {
         if (ingredient.kind === 'item') {
           inputValue += (itemPrice(config, ingredient.itemId) ?? 0) * ingredient.count;
         } else {
-          inputValue += maxOrePrice * ingredient.count;
+          inputValue += rawOrePrice * ingredient.count;
         }
       }
       expect(recipeOutputValue(config, recipe)).toBeGreaterThan(

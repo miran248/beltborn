@@ -2,23 +2,75 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation } from '../src/simulation/simulation';
 import { isIonStormActive } from '../src/simulation/hazards';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
 function hazardConfig() {
   const config = createDefaultConfig();
-  config.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
-  config.station = { ...config.station, x: 1800, y: 1100, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 900, y: 900 };
-  config.asteroids.slots = [];
+  const sector = homeSector(config);
+  sector.hazards = { driftingRocks: [], debrisFields: [], ionStorms: [] };
+  sector.station = { ...sector.station, x: 1800, y: 1100, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 900, y: 900 };
+  sector.asteroids.slots = [];
   return config;
 }
+
+describe('per-sector hazard data', () => {
+  it('defines non-empty drifting rocks, debris fields and ion storms for every sector', () => {
+    const config = createDefaultConfig();
+    expect(config.sectors.map((sector) => sector.id)).toEqual([
+      'home-belt',
+      'inner-rim',
+      'deep-field',
+      'sealed-claim',
+    ]);
+    for (const sector of config.sectors) {
+      expect(sector.hazards.driftingRocks.length).toBeGreaterThan(0);
+      expect(sector.hazards.debrisFields.length).toBeGreaterThan(0);
+      expect(sector.hazards.ionStorms.length).toBeGreaterThan(0);
+      for (const rock of sector.hazards.driftingRocks) {
+        expect(rock.x - rock.radius).toBeGreaterThanOrEqual(0);
+        expect(rock.x + rock.radius).toBeLessThanOrEqual(sector.width);
+        expect(rock.y - rock.radius).toBeGreaterThanOrEqual(0);
+        expect(rock.y + rock.radius).toBeLessThanOrEqual(sector.height);
+      }
+    }
+  });
+
+  it('reflects the active sector hazards and rebuilds them on gate travel', () => {
+    const config = createDefaultConfig();
+    const home = homeSector(config);
+    const gate = home.gates.find(
+      (candidate) => candidate.destinationSectorId === 'inner-rim',
+    );
+    if (!gate) throw new Error('home rim gate missing');
+    home.spawn = { x: gate.x, y: gate.y };
+    const sim = new Simulation(config);
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.hazards.driftingRocks.map((rock) => rock.id)).toContain(
+      'home-rock-a',
+    );
+    expect(snapshot.hazards.debrisFields[0]?.id).toBe('home-debris-a');
+    expect(snapshot.hazards.ionStorms[0]?.id).toBe('home-storm-a');
+
+    sim.tick(input({ interactPressed: true }), DT);
+    snapshot = sim.getSnapshot();
+    expect(snapshot.sector.id).toBe('inner-rim');
+    expect(snapshot.hazards.driftingRocks.map((rock) => rock.id)).toEqual([
+      'inner-rock-a',
+      'inner-rock-b',
+    ]);
+    expect(snapshot.hazards.debrisFields[0]?.id).toBe('inner-debris-a');
+    expect(snapshot.hazards.ionStorms[0]?.id).toBe('inner-storm-a');
+  });
+});
 
 describe('drifting rocks', () => {
   it('drifts at fixed dt and bounces off the sector boundary accounting for radius', () => {
     const config = hazardConfig();
-    config.hazards.driftingRocks = [
+    const sector = homeSector(config);
+    sector.hazards.driftingRocks = [
       { id: 'rock', x: 100, y: 300, radius: 20, vx: -100, vy: 0, damage: 10 },
     ];
     const sim = new Simulation(config);
@@ -40,10 +92,11 @@ describe('drifting rocks', () => {
 
   it('pushes the ship out, deals impact damage once per contact and resets after separation', () => {
     const config = hazardConfig();
-    config.hazards.driftingRocks = [
+    const sector = homeSector(config);
+    sector.hazards.driftingRocks = [
       { id: 'rock', x: 500, y: 600, radius: 30, vx: 0, vy: 0, damage: 15 },
     ];
-    config.ship.spawn = { x: 400, y: 600 };
+    sector.spawn = { x: 400, y: 600 };
     const sim = new Simulation(config);
     const right = input({ thrust: { x: 1, y: 0 } });
     for (let i = 0; i < 90; i += 1) sim.tick(right, DT);
@@ -82,19 +135,21 @@ describe('drifting rocks', () => {
 describe('debris fields and ion storms', () => {
   it('deals debris field damage per second while inside and none outside', () => {
     const config = hazardConfig();
-    config.hazards.debrisFields = [
+    const sector = homeSector(config);
+    sector.hazards.debrisFields = [
       { id: 'field', x: 300, y: 300, radius: 100, damagePerSecond: 12 },
     ];
-    config.ship.spawn = { x: 300, y: 300 };
+    sector.spawn = { x: 300, y: 300 };
     const sim = new Simulation(config);
     for (let i = 0; i < 60; i += 1) sim.tick(input(), DT);
     expect(sim.getSnapshot().hull.value).toBeCloseTo(88, 5);
 
     const outside = hazardConfig();
-    outside.hazards.debrisFields = [
+    const outsideSector = homeSector(outside);
+    outsideSector.hazards.debrisFields = [
       { id: 'field', x: 300, y: 300, radius: 100, damagePerSecond: 12 },
     ];
-    outside.ship.spawn = { x: 600, y: 300 };
+    outsideSector.spawn = { x: 600, y: 300 };
     const outsideSim = new Simulation(outside);
     for (let i = 0; i < 60; i += 1) outsideSim.tick(input(), DT);
     expect(outsideSim.getSnapshot().hull.value).toBe(100);
@@ -122,8 +177,9 @@ describe('debris fields and ion storms', () => {
     expect(isIonStormActive({ ...storm, phaseOffset: 1 }, 2)).toBe(false);
 
     const config = hazardConfig();
-    config.hazards.ionStorms = [storm];
-    config.ship.spawn = { x: 300, y: 300 };
+    const sector = homeSector(config);
+    sector.hazards.ionStorms = [storm];
+    sector.spawn = { x: 300, y: 300 };
     const sim = new Simulation(config);
 
     for (let i = 0; i < 59; i += 1) sim.tick(input(), DT);
@@ -147,8 +203,9 @@ describe('debris fields and ion storms', () => {
     expect(snapshot.hull.value).toBeCloseTo(hullActive - 24 / 60, 4);
 
     const outside = hazardConfig();
-    outside.hazards.ionStorms = [storm];
-    outside.ship.spawn = { x: 600, y: 300 };
+    const outsideSector = homeSector(outside);
+    outsideSector.hazards.ionStorms = [storm];
+    outsideSector.spawn = { x: 600, y: 300 };
     const outsideSim = new Simulation(outside);
     for (let i = 0; i < 30; i += 1) outsideSim.tick(input(), DT);
     expect(outsideSim.getSnapshot().hull.value).toBe(100);
@@ -156,12 +213,13 @@ describe('debris fields and ion storms', () => {
 
   it('pauses rock drift, ion cycles, timers and field damage while docked', () => {
     const config = hazardConfig();
-    config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-    config.ship.spawn = { x: 950, y: 600 };
-    config.hazards.driftingRocks = [
+    const sector = homeSector(config);
+    sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    sector.spawn = { x: 950, y: 600 };
+    sector.hazards.driftingRocks = [
       { id: 'rock', x: 200, y: 200, radius: 20, vx: 30, vy: 0, damage: 10 },
     ];
-    config.hazards.debrisFields = [
+    sector.hazards.debrisFields = [
       { id: 'field', x: 1000, y: 600, radius: 200, damagePerSecond: 60 },
     ];
     const sim = new Simulation(config);

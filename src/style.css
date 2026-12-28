@@ -110,6 +110,15 @@ body {
   white-space: nowrap;
 }
 
+.hud-gate-prompt {
+  bottom: 92px;
+}
+
+.hud-gate-prompt.gate-locked {
+  border-color: rgba(192, 90, 74, 0.65);
+  color: #f0a894;
+}
+
 .hud-hint {
   position: absolute;
   left: 50%;
@@ -176,6 +185,7 @@ body {
 .sell-detail {
   margin-bottom: 10px;
   color: #dbe7ff;
+  white-space: pre-line;
 }
 
 .dock-panel section {

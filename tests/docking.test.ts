@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/config';
 import { Simulation } from '../src/simulation/simulation';
-import { input } from './helpers';
+import { homeSector, input } from './helpers';
 
 const DT = 1 / 60;
 
 function dockingConfig() {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 900, y: 600 };
-  config.asteroids.slots = [{ id: 0, x: 1500, y: 300, radius: 40 }];
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 900, y: 600 };
+  sector.asteroids.slots = [{ id: 0, x: 1500, y: 300, radius: 40 }];
   return config;
 }
 
@@ -59,7 +60,7 @@ describe('belt station docking', () => {
     expect(sim.getSnapshot().docked).toBe(false);
 
     const farConfig = dockingConfig();
-    farConfig.ship.spawn = { x: 400, y: 600 };
+    homeSector(farConfig).spawn = { x: 400, y: 600 };
     const farSim = new Simulation(farConfig);
     expect(farSim.getSnapshot().canDock).toBe(false);
     farSim.tick(input({ interactPressed: true }), DT);
@@ -68,9 +69,10 @@ describe('belt station docking', () => {
 
   it('pauses asteroid respawn timers while docked', () => {
     const config = createDefaultConfig();
-    config.station = { ...config.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
-    config.ship.spawn = { x: 950, y: 600 };
-    config.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 20 }];
+    const sector = homeSector(config);
+    sector.station = { ...sector.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
+    sector.spawn = { x: 950, y: 600 };
+    sector.asteroids.slots = [{ id: 0, x: 790, y: 600, radius: 20 }];
     const sim = new Simulation(config);
     const mining = input({
       aimDirection: { x: -1, y: 0 },

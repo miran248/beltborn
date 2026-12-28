@@ -1,22 +1,14 @@
-import type { GameConfig, RecipeDef } from '../simulation/types';
+import type {
+  GameConfig,
+  RecipeDef,
+  RecipeIngredient,
+} from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
 import type { ScreenPoint } from '../render/gameRenderer';
-import {
-  checkRefine,
-  describeIngredient,
-  evaluateSale,
-  itemName,
-  recipeOutputValue,
-  type RefineFailure,
-} from '../simulation/refining';
-import {
-  checkRepair,
-  hullRepairCost,
-  pointInCircle,
-} from '../simulation/hazards';
+import type { RefineFailure } from '../simulation/refining';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · M log';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · Y log';
+export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock/gate · M log';
+export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock/gate · Y log';
 export const DOCK_KEYBOARD_HINT = 'Arrows select · Enter confirm · E/Esc undock';
 export const DOCK_GAMEPAD_HINT = 'D-pad select · A confirm · B undock';
 
@@ -59,18 +51,59 @@ function displayHull(value: number): number {
   return Math.max(0, Math.ceil(value));
 }
 
+function itemName(config: GameConfig, itemId: string): string {
+  const oreType = config.oreTypes.find((candidate) => candidate.id === itemId);
+  if (oreType) return oreType.name;
+  const good = config.goods.find((candidate) => candidate.id === itemId);
+  return good ? good.name : itemId;
+}
+
+function itemPrice(config: GameConfig, itemId: string): number {
+  const oreType = config.oreTypes.find((candidate) => candidate.id === itemId);
+  if (oreType) return oreType.pricePerUnit;
+  const good = config.goods.find((candidate) => candidate.id === itemId);
+  return good ? good.pricePerUnit : 0;
+}
+
+function recipeOutputValue(config: GameConfig, recipe: RecipeDef): number {
+  return itemPrice(config, recipe.output.itemId) * recipe.output.count;
+}
+
+function describeIngredient(
+  config: GameConfig,
+  ingredient: RecipeIngredient,
+): string {
+  if (ingredient.kind === 'item') {
+    return `${ingredient.count} × ${itemName(config, ingredient.itemId)}`;
+  }
+  return `${ingredient.count} × Raw ore (any type)`;
+}
+
+function pointInCircle(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  radius: number,
+): boolean {
+  return Math.hypot(px - cx, py - cy) <= radius;
+}
+
 export class Hud {
   private readonly root: HTMLDivElement;
   private readonly creditsValue: HTMLSpanElement;
   private readonly cargoValue: HTMLSpanElement;
   private readonly hullValue: HTMLSpanElement;
   private readonly hullBarFill: HTMLDivElement;
+  private readonly sectorValue: HTMLSpanElement;
   private readonly hazardWarning: HTMLDivElement;
   private readonly towNotice: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
+  private readonly gatePrompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
+  private readonly panelTitle: HTMLHeadingElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
   private readonly recipeRows: RecipeRow[] = [];
@@ -109,7 +142,11 @@ export class Hud {
     this.hullBarFill = document.createElement('div');
     this.hullBarFill.className = 'hull-bar-fill';
     hullBar.append(this.hullBarFill);
-    stats.append(creditsLine, cargoLine, hullLine, hullBar);
+    const sectorLine = document.createElement('div');
+    sectorLine.append('Sector: ');
+    this.sectorValue = document.createElement('span');
+    sectorLine.append(this.sectorValue);
+    stats.append(creditsLine, cargoLine, hullLine, hullBar, sectorLine);
 
     this.hazardWarning = document.createElement('div');
     this.hazardWarning.className = 'hud-warning hidden';
@@ -120,12 +157,14 @@ export class Hud {
     this.dockPrompt = document.createElement('div');
     this.dockPrompt.className = 'hud-prompt hidden';
 
+    this.gatePrompt = document.createElement('div');
+    this.gatePrompt.className = 'hud-prompt hud-gate-prompt hidden';
+
     this.hint = document.createElement('div');
     this.hint.className = 'hud-hint';
 
     this.stationLabel = document.createElement('div');
     this.stationLabel.className = 'station-label hidden';
-    this.stationLabel.textContent = config.station.name;
 
     this.overlay = document.createElement('div');
     this.overlay.className = 'dock-overlay hidden';
@@ -134,7 +173,7 @@ export class Hud {
     panel.className = 'dock-panel';
 
     const title = document.createElement('h2');
-    title.textContent = config.station.name;
+    this.panelTitle = title;
     panel.append(title);
 
     const sellSection = document.createElement('section');
@@ -269,6 +308,7 @@ export class Hud {
       this.hazardWarning,
       this.towNotice,
       this.dockPrompt,
+      this.gatePrompt,
       this.hint,
       this.stationLabel,
       this.overlay,
@@ -293,6 +333,9 @@ export class Hud {
         ? Math.max(0, Math.min(1, snapshot.hull.value / snapshot.hull.max))
         : 0;
     this.hullBarFill.style.width = `${Math.round(hullFraction * 100)}%`;
+    this.sectorValue.textContent = snapshot.sector.name;
+    this.stationLabel.textContent = snapshot.station.name;
+    this.panelTitle.textContent = snapshot.station.name;
 
     this.updateHazardWarning(snapshot);
     this.updateTowNotice(snapshot);
@@ -310,51 +353,63 @@ export class Hud {
     );
     this.overlay.classList.toggle('hidden', !snapshot.docked);
 
-    const sale = evaluateSale(this.config, snapshot.cargo.units);
+    const prompt = snapshot.gatePrompt;
+    const showGate = prompt !== null && !snapshot.docked;
+    this.gatePrompt.classList.toggle('hidden', !showGate);
+    this.gatePrompt.classList.toggle(
+      'gate-locked',
+      showGate && prompt !== null && !prompt.unlocked,
+    );
+    if (prompt && showGate) {
+      if (prompt.unlocked) {
+        this.gatePrompt.textContent = gamepad
+          ? `Press A to travel to ${prompt.destinationName}`
+          : `Press E to travel to ${prompt.destinationName}`;
+      } else {
+        this.gatePrompt.textContent =
+          `Gate to ${prompt.destinationName} sealed — opens at chapter ${prompt.requiredChapter}`;
+      }
+    }
+
+    const saleLines = [...this.config.oreTypes, ...this.config.goods]
+      .map((item) => {
+        const count = snapshot.cargo.units[item.id] ?? 0;
+        if (count <= 0) return null;
+        return (
+          `${item.name}: ${count} units × ${item.pricePerUnit} credits ` +
+          `= ${count * item.pricePerUnit} credits`
+        );
+      })
+      .filter((line): line is string => line !== null);
     this.sellDetail.textContent =
-      sale.lines.length > 0
-        ? sale.lines
-            .map(
-              (line) =>
-                `${line.name}: ${line.count} units × ${line.pricePerUnit} credits ` +
-                `= ${line.total} credits`,
-            )
-            .join(' · ')
-        : 'Cargo hold is empty.';
+      saleLines.length > 0 ? saleLines.join(' · ') : 'Cargo hold is empty.';
     this.sellButton.disabled = snapshot.cargo.used <= 0;
 
     for (const row of this.recipeRows) {
-      const check = checkRefine(this.config, row.recipe.id, {
-        docked: snapshot.docked,
-        cargo: snapshot.cargo.units,
-        credits: snapshot.credits,
-        cargoCapacity: snapshot.cargo.capacity,
-      });
-      row.button.disabled = !check.ok;
-      const reasonText = check.ok ? '' : REFINE_REASON_TEXT[check.reason];
+      const option = snapshot.refineOptions.find(
+        (candidate) => candidate.recipeId === row.recipe.id,
+      );
+      const available = option?.available === true;
+      const reason: RefineFailure = option?.reason ?? 'not-docked';
+      row.button.disabled = !available;
+      const reasonText = available ? '' : REFINE_REASON_TEXT[reason];
       row.reason.textContent = reasonText;
       row.reason.classList.toggle('hidden', reasonText.length === 0);
     }
 
     this.repairHullLine.textContent =
       `Hull: ${displayHull(snapshot.hull.value)} / ${snapshot.hull.max}`;
-    const repairCheck = checkRepair(
-      this.config.hull,
-      snapshot.hull.value,
-      snapshot.credits,
-      snapshot.docked,
-    );
-    this.repairButton.disabled = !repairCheck.ok;
-    this.repairButton.textContent = repairCheck.ok
-      ? `Repair hull (${repairCheck.cost} credits)`
+    const repair = snapshot.repairOption;
+    this.repairButton.disabled = !repair.available;
+    this.repairButton.textContent = repair.available
+      ? `Repair hull (${repair.cost} credits)`
       : 'Repair hull';
     let repairReasonText = '';
-    if (!repairCheck.ok) {
-      if (repairCheck.reason === 'hull-full') {
+    if (!repair.available) {
+      if (repair.reason === 'hull-full') {
         repairReasonText = 'Hull at maximum';
-      } else if (repairCheck.reason === 'insufficient-credits') {
-        const cost = hullRepairCost(this.config.hull, snapshot.hull.value);
-        repairReasonText = `Need ${cost} credits`;
+      } else if (repair.reason === 'insufficient-credits') {
+        repairReasonText = `Need ${repair.cost} credits`;
       }
     }
     this.repairReason.textContent = repairReasonText;
@@ -445,7 +500,7 @@ export class Hud {
         ? ` Cargo lost: ${lostParts.join(', ')}.`
         : ' No cargo lost.';
     this.towNotice.textContent =
-      `Hull breached — towed to ${this.config.station.name}.${lostText}`;
+      `Hull breached — towed to ${snapshot.station.name}.${lostText}`;
     this.towNotice.classList.remove('hidden');
     if (this.towNoticeTimer !== null) {
       window.clearTimeout(this.towNoticeTimer);
