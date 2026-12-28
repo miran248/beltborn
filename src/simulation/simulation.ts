@@ -5,7 +5,7 @@ import type {
   Vec2,
 } from './types';
 import {
-  canBuySkillNode,
+  checkSkillNodePurchase,
   deriveSkillStats,
   findSkillNode,
   levelFromXp,
@@ -277,22 +277,18 @@ export class Simulation {
   }
 
   buySkillNode(nodeId: string): SkillPurchaseResult {
-    const level = levelFromXp(this.config, this.xp).level;
-    const result = canBuySkillNode(
-      this.config,
-      {
-        level,
-        skillPoints: unspentSkillPoints(this.config, level, this.nodeRanks),
-        nodeRanks: this.nodeRanks,
-      },
-      nodeId,
-    );
-    if (!result.ok) {
-      return result;
-    }
     const node = findSkillNode(this.config, nodeId);
     if (!node) {
       return { ok: false, reason: 'unknown-node' };
+    }
+    const level = levelFromXp(this.config, this.xp).level;
+    const result = checkSkillNodePurchase(node, {
+      level,
+      skillPoints: unspentSkillPoints(this.config, level, this.nodeRanks),
+      nodeRanks: this.nodeRanks,
+    });
+    if (!result.ok) {
+      return result;
     }
     this.nodeRanks[node.id] = (this.nodeRanks[node.id] ?? 0) + 1;
     this.skillStats = deriveSkillStats(this.config, this.nodeRanks);

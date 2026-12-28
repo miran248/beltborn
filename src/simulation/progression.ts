@@ -101,15 +101,10 @@ export function respecCost(
   );
 }
 
-export function canBuySkillNode(
-  config: GameConfig,
+export function checkSkillNodePurchase(
+  node: SkillNodeDef,
   context: SkillPurchaseContext,
-  nodeId: string,
 ): SkillPurchaseResult {
-  const node = findSkillNode(config, nodeId);
-  if (!node) {
-    return { ok: false, reason: 'unknown-node' };
-  }
   const rank = context.nodeRanks[node.id] ?? 0;
   if (rank >= node.maxRank) {
     return { ok: false, reason: 'max-rank' };
@@ -127,6 +122,18 @@ export function canBuySkillNode(
     return { ok: false, reason: 'insufficient-points' };
   }
   return { ok: true };
+}
+
+export function canBuySkillNode(
+  config: GameConfig,
+  context: SkillPurchaseContext,
+  nodeId: string,
+): SkillPurchaseResult {
+  const node = findSkillNode(config, nodeId);
+  if (!node) {
+    return { ok: false, reason: 'unknown-node' };
+  }
+  return checkSkillNodePurchase(node, context);
 }
 
 export function baseSkillStats(config: GameConfig): SkillStats {

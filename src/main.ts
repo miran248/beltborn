@@ -13,6 +13,7 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 const config = defaultConfig;
 const sim = new Simulation(config);
 const renderer = new GameRenderer(canvas, config);
+const input = new InputController(config, canvas);
 const hud = new Hud(config, {
   onSellAll: () => {
     sim.sellAll();
@@ -27,13 +28,14 @@ const hud = new Hud(config, {
     sim.respecSkillTree();
   },
   onOpenSkillTree: () => {
+    input.clearGameplayEdges();
     sim.openSkillTree();
   },
   onCloseSkillTree: () => {
+    input.clearGameplayEdges();
     sim.closeSkillTree();
   },
 });
-const input = new InputController(config, canvas);
 const screenToWorld = (clientX: number, clientY: number) =>
   renderer.screenToWorld(clientX, clientY);
 
@@ -44,7 +46,9 @@ function frame(now: number): void {
   const elapsed = Math.min(Math.max(0, (now - lastTime) / 1000), 0.25);
   lastTime = now;
 
-  const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
+  const beforeSnapshot = sim.getSnapshot();
+  input.setOverlayOpen(beforeSnapshot.progression.skillTreeOpen);
+  const sampled = input.sample(beforeSnapshot.ship, screenToWorld);
   const uiNav = input.consumeUiNav();
   accumulator += elapsed;
 

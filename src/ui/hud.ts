@@ -197,7 +197,9 @@ export class Hud {
         button.type = 'button';
         button.textContent = 'Learn';
         button.addEventListener('click', () => {
-          if (!button.disabled) handlers.onBuySkillNode(node.id);
+          if (button.disabled) return;
+          button.blur();
+          handlers.onBuySkillNode(node.id);
         });
         action.append(cost, button);
 
@@ -225,14 +227,20 @@ export class Hud {
     this.respecButton = document.createElement('button');
     this.respecButton.type = 'button';
     this.respecButton.textContent = 'Respec';
-    this.respecButton.addEventListener('click', handlers.onRespec);
+    this.respecButton.addEventListener('click', () => {
+      this.respecButton.blur();
+      handlers.onRespec();
+    });
     this.respecReason = document.createElement('div');
     this.respecReason.className = 'skilltree-reason';
     respecGroup.append(this.respecButton, this.respecReason);
     this.closeSkillTreeButton = document.createElement('button');
     this.closeSkillTreeButton.type = 'button';
     this.closeSkillTreeButton.textContent = 'Close';
-    this.closeSkillTreeButton.addEventListener('click', handlers.onCloseSkillTree);
+    this.closeSkillTreeButton.addEventListener('click', () => {
+      this.closeSkillTreeButton.blur();
+      handlers.onCloseSkillTree();
+    });
     footer.append(respecGroup, this.closeSkillTreeButton);
 
     skillTreePanel.append(skillTreeTitle, this.skillTreeSummary, branches, footer);
@@ -304,6 +312,9 @@ export class Hud {
 
   handleUiNav(nav: UiNav): void {
     if (!this.skillTreeVisible) return;
+    if (!nav.up && !nav.down && !nav.left && !nav.right && !nav.confirm) {
+      return;
+    }
     if (nav.up) this.moveSelection('up');
     if (nav.down) this.moveSelection('down');
     if (nav.left) this.moveSelection('left');
@@ -489,6 +500,9 @@ export class Hud {
       case 'Space':
         event.preventDefault();
         if (!event.repeat) this.activateSelection();
+        break;
+      case 'Tab':
+        event.preventDefault();
         break;
       default:
         return;

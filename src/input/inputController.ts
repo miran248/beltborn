@@ -37,6 +37,7 @@ export class InputController {
   private pendingInteract = false;
   private pendingCancel = false;
   private pendingSkillTree = false;
+  private overlayOpen = false;
   private pendingUiNav: UiNav = {
     up: false,
     down: false,
@@ -79,6 +80,23 @@ export class InputController {
     this.pendingInteract = false;
     this.pendingCancel = false;
     this.pendingSkillTree = false;
+  }
+
+  /**
+   * Tells the adapter whether the modal skill tree is open, so gameplay
+   * interact presses (E/A) do not leak into a later simulation tick while
+   * the same A press is confirming a UI button.
+   */
+  setOverlayOpen(open: boolean): void {
+    if (this.overlayOpen === open) return;
+    this.overlayOpen = open;
+    if (open) this.pendingInteract = false;
+  }
+
+  /** Drops unconsumed dock/interact edges when a UI button opens or closes the modal. */
+  clearGameplayEdges(): void {
+    this.pendingInteract = false;
+    this.pendingCancel = false;
   }
 
   /** One-shot gamepad UI navigation edges, drained once per frame by the HUD. */
@@ -165,7 +183,7 @@ export class InputController {
     this.keys.add(keyEvent.code);
     this.switchDevice({ kind: 'keyboardKey' });
     if (!keyEvent.repeat) {
-      if (keyEvent.code === 'KeyE') this.pendingInteract = true;
+      if (keyEvent.code === 'KeyE' && !this.overlayOpen) this.pendingInteract = true;
       if (keyEvent.code === 'Escape') this.pendingCancel = true;
       if (keyEvent.code === 'KeyK') this.pendingSkillTree = true;
     }
@@ -262,7 +280,7 @@ export class InputController {
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
           if (index === 0) {
-            this.pendingInteract = true;
+            if (!this.overlayOpen) this.pendingInteract = true;
             this.pendingUiNav.confirm = true;
           }
           if (index === 1) this.pendingCancel = true;
