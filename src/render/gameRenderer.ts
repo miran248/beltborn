@@ -55,6 +55,14 @@ interface StormVisual {
   coreMaterial: THREE.MeshBasicMaterial;
 }
 
+interface ScanTargetVisual {
+  marker: THREE.Mesh;
+  markerMaterial: THREE.MeshToonMaterial;
+  ring: THREE.Mesh;
+  ringMaterial: THREE.MeshBasicMaterial;
+  appliedScanned: boolean | null;
+}
+
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -136,6 +144,7 @@ export class GameRenderer {
   private readonly gateVisuals = new Map<string, GateVisual>();
   private readonly rockVisuals = new Map<string, THREE.Group>();
   private readonly stormVisuals = new Map<string, StormVisual>();
+  private readonly scanTargetVisuals = new Map<string, ScanTargetVisual>();
   private readonly debrisFieldVisuals: THREE.Group[] = [];
   private readonly sectorDisposables: Array<{ dispose(): void }> = [];
   private currentSector: SectorDef;
@@ -292,6 +301,25 @@ export class GameRenderer {
       visual.halo.rotation.z = gate.unlocked ? snapshot.time * 0.6 : 0;
     }
 
+    const look = this.config.presentation.look;
+    for (const target of snapshot.scanTargets) {
+      const visual = this.scanTargetVisuals.get(target.id);
+      if (!visual) continue;
+      if (visual.appliedScanned !== target.scanned) {
+        visual.appliedScanned = target.scanned;
+        const color = target.scanned ? look.scanMarkerScanned : look.scanMarker;
+        visual.markerMaterial.color.set(color);
+        visual.markerMaterial.emissive.set(color);
+        visual.ringMaterial.color.set(color);
+      }
+      const phase = hashString(target.id) % 11;
+      const pulse = target.scanned ? 1 : 1 + 0.07 * Math.sin(snapshot.time * 4 + phase);
+      visual.ring.scale.setScalar(pulse);
+      visual.ringMaterial.opacity = target.scanned ? 0.16 : 0.42;
+      visual.marker.scale.setScalar(target.scanned ? 0.75 : 1);
+      visual.marker.rotation.z = target.scanned ? 0 : snapshot.time * 0.9;
+    }
+
     this.renderHazards(snapshot, theme);
     this.effects.update(dt, snapshot.time, snapshot, frame.cues, frame.loops);
     this.renderer.render(this.scene, this.camera);
@@ -361,6 +389,7 @@ export class GameRenderer {
     this.addStation(sector);
     this.addAsteroids(sector);
     this.addGates(sector);
+    this.addScanTargets(sector);
     this.addHazards(sector);
   }
 
@@ -374,6 +403,7 @@ export class GameRenderer {
     this.gateVisuals.clear();
     this.rockVisuals.clear();
     this.stormVisuals.clear();
+    this.scanTargetVisuals.clear();
     this.debrisFieldVisuals.length = 0;
     this.stationWrapper = null;
   }
@@ -698,6 +728,53 @@ export class GameRenderer {
           },
         });
         wrapper.add(instance.group);
+      });
+    }
+  }
+
+  private addScanTargets(sector: SectorDef): void {
+    const look = this.config.presentation.look;
+    for (const target of sector.scanTargets) {
+      const wrapper = new THREE.Group();
+      wrapper.position.set(target.x, target.y, 0);
+      this.sectorRoot.add(wrapper);
+
+      const ringMaterial = this.track(
+        new THREE.MeshBasicMaterial({
+          color: look.scanMarker,
+          transparent: true,
+          opacity: 0.42,
+        }),
+      );
+      const ring = new THREE.Mesh(
+        this.track(new THREE.TorusGeometry(target.radius, 2.2, 4, 32)),
+        ringMaterial,
+      );
+      ring.position.z = 1.3;
+      wrapper.add(ring);
+
+      const markerMaterial = this.track(
+        toonMaterial({
+          color: look.scanMarker,
+          gradientMap: this.gradientMap,
+          emissive: look.scanMarker,
+          emissiveIntensity: 0.45,
+        }),
+      );
+      const marker = new THREE.Mesh(
+        this.track(new THREE.OctahedronGeometry(18, 0)),
+        markerMaterial,
+      );
+      marker.position.z = 16;
+      marker.castShadow = true;
+      wrapper.add(marker);
+
+      this.scanTargetVisuals.set(target.id, {
+        marker,
+        markerMaterial,
+        ring,
+        ringMaterial,
+        appliedScanned: null,
       });
     }
   }

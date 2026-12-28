@@ -1,4 +1,4 @@
-import type { GameConfig, GateDef, SectorDef, Vec2 } from './types';
+import type { GameConfig, GateDef, ScanTargetDef, SectorDef, Vec2 } from './types';
 
 export interface ChapterProgress {
   chapter: number;
@@ -32,6 +32,53 @@ export function isPointInGateRing(gate: GateDef, point: Vec2): boolean {
 /** The sector a gate leads to. */
 export function gateDestination(config: GameConfig, gate: GateDef): SectorDef {
   return getSector(config, gate.destinationSectorId);
+}
+
+/**
+ * Human-readable unlock condition for a gate, driven from the configured story:
+ * the mission or chapter that unlocks the gate's destination sector. Return gates
+ * (requiredChapter 0) are always open and have no condition.
+ */
+export function gateUnlockCondition(config: GameConfig, gate: GateDef): string | null {
+  if (gate.requiredChapter === 0) return null;
+  const destination = gate.destinationSectorId;
+  const mission = config.story.missions.find((candidate) =>
+    (candidate.unlockGateIds ?? []).includes(destination),
+  );
+  if (mission) {
+    const chapter = config.story.chapters.find(
+      (candidate) => candidate.id === mission.chapterId,
+    );
+    const chapterLabel = chapter
+      ? `chapter ${chapter.number} (${chapter.title})`
+      : 'the campaign';
+    return `complete mission "${mission.title}" in ${chapterLabel}`;
+  }
+  const chapter = config.story.chapters.find((candidate) =>
+    candidate.unlockGateIds.includes(destination),
+  );
+  if (chapter) {
+    return `complete chapter ${chapter.number}: ${chapter.title}`;
+  }
+  return `reach chapter ${gate.requiredChapter}`;
+}
+
+/** The nearest scan target whose scan radius contains the point, or null. */
+export function findScanTargetInRange(
+  targets: readonly ScanTargetDef[],
+  point: Vec2,
+): ScanTargetDef | null {
+  let best: ScanTargetDef | null = null;
+  let bestDistance = Infinity;
+  for (const target of targets) {
+    const distance = Math.hypot(point.x - target.x, point.y - target.y);
+    if (distance > target.radius) continue;
+    if (distance < bestDistance) {
+      best = target;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 /** The nearest gate whose ring contains the point, or null when outside every ring. */

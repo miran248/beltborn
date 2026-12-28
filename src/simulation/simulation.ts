@@ -25,7 +25,9 @@ import {
 } from './progression';
 import {
   findGateInRange,
+  findScanTargetInRange,
   gateDestination,
+  gateUnlockCondition,
   getSector,
   isGateUnlocked,
   isPointInGateRing,
@@ -193,6 +195,8 @@ export interface GateSnapshot {
   destinationSectorId: string;
   destinationName: string;
   requiredChapter: number;
+  /** Story-driven unlock condition text, or null for always-open return gates. */
+  unlockCondition: string | null;
   unlocked: boolean;
 }
 
@@ -201,8 +205,30 @@ export interface GatePromptSnapshot {
   destinationSectorId: string;
   destinationName: string;
   requiredChapter: number;
+  /** Story-driven unlock condition text, or null for always-open return gates. */
+  unlockCondition: string | null;
   unlocked: boolean;
 }
+
+export interface ScanTargetSnapshot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  scanned: boolean;
+}
+
+export interface ScanPromptSnapshot {
+  targetId: string;
+  label: string;
+}
+
+export type ScanFailure = 'docked' | 'no-target' | 'already-scanned';
+
+export type ScanResult =
+  | { ok: true; targetId: string; label: string }
+  | { ok: false; reason: ScanFailure };
 
 export type GateTravelFailure =
   | 'docked'
@@ -222,6 +248,8 @@ export interface SimSnapshot {
   station: StationSnapshot;
   gates: readonly GateSnapshot[];
   gatePrompt: GatePromptSnapshot | null;
+  scanTargets: readonly ScanTargetSnapshot[];
+  scanPrompt: ScanPromptSnapshot | null;
   chapter: number;
   postGame: boolean;
   cargo: CargoSnapshot;
@@ -511,6 +539,9 @@ export class Simulation {
       if (gate) {
         const result = this.travelThroughGate(gate.id);
         if (result.ok) return;
+      } else {
+        // Interact priority in flight: dock range first, then a gate ring, then a scan target.
+        this.scan();
       }
     }
 
@@ -715,6 +746,21 @@ export class Simulation {
     return this.recordStoryEvent({ type: 'scan', targetId });
   }
 
+  /**
+   * Playable scan interaction: scan the nearest scan target in range while
+   * undocked. An already-scanned target is idempotent (no duplicate event).
+   */
+  scan(): ScanResult {
+    if (this.docked) return { ok: false, reason: 'docked' };
+    const target = findScanTargetInRange(this.currentSector.scanTargets, this.ship);
+    if (!target) return { ok: false, reason: 'no-target' };
+    if (this.isScanTargetScanned(target.id)) {
+      return { ok: false, reason: 'already-scanned' };
+    }
+    this.recordStoryEvent({ type: 'scan', targetId: target.id });
+    return { ok: true, targetId: target.id, label: target.label };
+  }
+
   reportDelivery(itemId: string, units: number): StoryUpdate | null {
     if (units <= 0) return null;
     return this.recordStoryEvent({ type: 'deliver', itemId, units });
@@ -901,9 +947,19 @@ export class Simulation {
         destinationSectorId: gate.destinationSectorId,
         destinationName: gateDestination(this.config, gate).name,
         requiredChapter: gate.requiredChapter,
+        unlockCondition: gateUnlockCondition(this.config, gate),
         unlocked: this.gateUnlocked(gate, storySnapshot, progress),
       })),
       gatePrompt: this.gatePrompt(storySnapshot, progress),
+      scanTargets: sector.scanTargets.map((target) => ({
+        id: target.id,
+        label: target.label,
+        x: target.x,
+        y: target.y,
+        radius: target.radius,
+        scanned: storySnapshot?.scannedTargetIds.includes(target.id) ?? false,
+      })),
+      scanPrompt: this.scanPrompt(storySnapshot),
       chapter: storySnapshot?.chapter?.number ?? this.chapter,
       postGame: storySnapshot?.postGame ?? this.postGame,
       cargo: {
@@ -1125,8 +1181,26 @@ export class Simulation {
       destinationSectorId: gate.destinationSectorId,
       destinationName: gateDestination(this.config, gate).name,
       requiredChapter: gate.requiredChapter,
+      unlockCondition: gateUnlockCondition(this.config, gate),
       unlocked: this.gateUnlocked(gate, storySnapshot, progress),
     };
+  }
+
+  private scanPrompt(storySnapshot: StorySnapshot | null): ScanPromptSnapshot | null {
+    if (this.docked) return null;
+    if (this.isInDockRange()) return null;
+    if (findGateInRange(this.currentSector.gates, this.ship)) return null;
+    const unscanned = this.currentSector.scanTargets.filter(
+      (target) => !(storySnapshot?.scannedTargetIds.includes(target.id) ?? false),
+    );
+    const target = findScanTargetInRange(unscanned, this.ship);
+    if (!target) return null;
+    return { targetId: target.id, label: target.label };
+  }
+
+  private isScanTargetScanned(targetId: string): boolean {
+    const snapshot = this.story ? this.story.getSnapshot() : null;
+    return snapshot?.scannedTargetIds.includes(targetId) ?? false;
   }
 
   private updateAim(input: TickInput): void {

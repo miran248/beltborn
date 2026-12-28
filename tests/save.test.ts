@@ -618,6 +618,32 @@ describe('versioned run state save round-trip', () => {
       expect(hullMaxMismatch.reason).toBe('invalid-state');
     }
 
+    const hullOverMax = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, hull: { value: 101, max: 100 } },
+      }),
+      config,
+    );
+    expect(hullOverMax.ok).toBe(false);
+    if (!hullOverMax.ok) {
+      expect(hullOverMax.reason).toBe('invalid-state');
+      expect(hullOverMax.message).toContain('hull.value exceeds hull.max');
+    }
+
+    const hullOverMaxWithoutConfig = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, hull: { value: 101, max: 100 } },
+      }),
+    );
+    expect(hullOverMaxWithoutConfig.ok).toBe(false);
+    if (!hullOverMaxWithoutConfig.ok) {
+      expect(hullOverMaxWithoutConfig.reason).toBe('invalid-state');
+    }
+
     const badRefineYieldCarry = deserializeRunState(
       JSON.stringify({
         schemaVersion: SAVE_SCHEMA_VERSION,

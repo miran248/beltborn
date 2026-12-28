@@ -163,6 +163,7 @@ describe('gate prompt conditions', () => {
       destinationSectorId: 'inner-rim',
       destinationName: 'Inner Rim',
       requiredChapter: 1,
+      unlockCondition: 'complete chapter 1: Wake the Belt',
       unlocked: true,
     });
     expect(snapshot.gates).toHaveLength(1);
@@ -222,6 +223,7 @@ describe('gate prompt conditions', () => {
       destinationSectorId: 'deep-field',
       destinationName: 'Deep Field',
       requiredChapter: 2,
+      unlockCondition: 'complete chapter 2: Outer Sectors',
       unlocked: false,
     });
     sim.setChapter(2);
@@ -242,6 +244,26 @@ describe('gate prompt conditions', () => {
     dockedSim.tick(input({ interactPressed: true }), DT);
     expect(dockedSim.getSnapshot().docked).toBe(true);
     expect(dockedSim.getSnapshot().gatePrompt).toBeNull();
+  });
+
+  it('describes the story unlock moment truthfully for the sealed claim gate', () => {
+    const config = createDefaultConfig();
+    config.startSectorId = 'deep-field';
+    const deep = sectorById(config, 'deep-field');
+    const sealedGate = gateByDestination(deep, 'sealed-claim');
+    deep.spawn = { x: sealedGate.x, y: sealedGate.y };
+    const sim = new Simulation(config);
+    sim.startStory();
+    const prompt = sim.getSnapshot().gatePrompt;
+    expect(prompt?.destinationSectorId).toBe('sealed-claim');
+    expect(prompt?.unlocked).toBe(false);
+    // The campaign opens the sealed claim at mission m12 ("The Relay") in chapter 3,
+    // not when chapter 3 completes, so the prompt names that mission instead of a bare chapter.
+    expect(prompt?.unlockCondition).toBe(
+      'complete mission "The Relay" in chapter 3 (The Sealed Claim)',
+    );
+    const gateSnapshot = sim.getSnapshot().gates.find((gate) => gate.id === sealedGate.id);
+    expect(gateSnapshot?.unlockCondition).toBe(prompt?.unlockCondition);
   });
 });
 
@@ -300,6 +322,7 @@ describe('gate travel', () => {
       destinationSectorId: 'home-belt',
       destinationName: 'Home Belt',
       requiredChapter: 0,
+      unlockCondition: null,
       unlocked: true,
     });
 

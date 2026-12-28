@@ -117,6 +117,7 @@ export class Hud {
   private readonly towNotice: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
   private readonly gatePrompt: HTMLDivElement;
+  private readonly scanPrompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
@@ -220,6 +221,9 @@ export class Hud {
 
     this.gatePrompt = document.createElement('div');
     this.gatePrompt.className = 'hud-prompt hud-gate-prompt hidden';
+
+    this.scanPrompt = document.createElement('div');
+    this.scanPrompt.className = 'hud-prompt hud-scan-prompt hidden';
 
     this.hint = document.createElement('div');
     this.hint.className = 'hud-hint';
@@ -457,6 +461,7 @@ export class Hud {
       this.towNotice,
       this.dockPrompt,
       this.gatePrompt,
+      this.scanPrompt,
       this.hint,
       this.stationLabel,
       this.overlay,
@@ -656,9 +661,21 @@ export class Hud {
           ? `Press A to travel to ${prompt.destinationName}`
           : `Press E to travel to ${prompt.destinationName}`;
       } else {
+        const unlockHint =
+          prompt.unlockCondition ?? `reach chapter ${prompt.requiredChapter}`;
         this.gatePrompt.textContent =
-          `Gate to ${prompt.destinationName} sealed — opens at chapter ${prompt.requiredChapter}`;
+          `Gate to ${prompt.destinationName} sealed — ${unlockHint}`;
       }
+    }
+
+    const scanPrompt = snapshot.scanPrompt;
+    const showScan =
+      scanPrompt !== null && !snapshot.docked && !progression.skillTreeOpen;
+    this.scanPrompt.classList.toggle('hidden', !showScan);
+    if (scanPrompt && showScan) {
+      this.scanPrompt.textContent = gamepad
+        ? `Press A to scan ${scanPrompt.label}`
+        : `Press E to scan ${scanPrompt.label}`;
     }
 
     const sellMultiplier = snapshot.skillStats.sellPriceMultiplier;

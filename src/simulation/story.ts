@@ -242,6 +242,8 @@ export interface StorySnapshot {
   chapter: { id: string; number: number; title: string } | null;
   chapters: readonly ChapterProgressSnapshot[];
   missionLog: readonly MissionLogEntrySnapshot[];
+  /** Scan target ids whose scan objective is already complete in this story. */
+  scannedTargetIds: readonly string[];
   unlockedGateIds: readonly string[];
   allGatesUnlocked: boolean;
   activeMessage: StoryMessageSnapshot | null;
@@ -919,6 +921,19 @@ export class StoryState {
       },
     );
 
+    const scannedTargetIds = new Set<string>();
+    for (const mission of this.config.missions) {
+      const completed = this.completedMissionIds.includes(mission.id);
+      const progress = this.missionProgress[mission.id] ?? {};
+      for (const objective of mission.objectives) {
+        if (objective.verb !== 'scan' || objective.targetId === undefined) continue;
+        const amount = objective.amount ?? 1;
+        if (completed || (progress[objective.id] ?? 0) >= amount) {
+          scannedTargetIds.add(objective.targetId);
+        }
+      }
+    }
+
     const chapters: ChapterProgressSnapshot[] = this.config.chapters.map(
       (chapterDef) => ({
         id: chapterDef.id,
@@ -993,6 +1008,7 @@ export class StoryState {
       chapter,
       chapters,
       missionLog,
+      scannedTargetIds: [...scannedTargetIds],
       unlockedGateIds,
       allGatesUnlocked: this.config.gateIds.every((gateId) =>
         unlockedGateIds.includes(gateId),

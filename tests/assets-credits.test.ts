@@ -207,6 +207,8 @@ describe('presentation config', () => {
       'hazardStorm',
       'hazardDebris',
       'hazardRock',
+      'scanMarker',
+      'scanMarkerScanned',
       'flameOuter',
       'flameInner',
     ];

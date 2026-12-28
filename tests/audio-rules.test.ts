@@ -36,6 +36,7 @@ function storySnapshot(overrides: Partial<StorySnapshot> = {}): StorySnapshot {
     chapter: null,
     chapters: [],
     missionLog: [],
+    scannedTargetIds: [],
     unlockedGateIds: [],
     allGatesUnlocked: false,
     activeMessage: null,

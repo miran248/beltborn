@@ -185,6 +185,10 @@ body {
   background: var(--coral);
 }
 
+.hud-scan-prompt {
+  background: var(--sky);
+}
+
 .hud-warning {
   position: absolute;
   left: 50%;

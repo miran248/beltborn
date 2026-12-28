@@ -6,6 +6,7 @@ import type {
   HazardsConfig,
   ProgressionConfig,
   RecipeDef,
+  ScanTargetDef,
   SectorDef,
   SectorTheme,
 } from './simulation/types';
@@ -17,6 +18,10 @@ function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
 
 function cloneGates(gates: GateDef[]): GateDef[] {
   return gates.map((gate) => ({ ...gate }));
+}
+
+function cloneScanTargets(targets: ScanTargetDef[]): ScanTargetDef[] {
+  return targets.map((target) => ({ ...target }));
 }
 
 function cloneHazards(hazards: HazardsConfig): HazardsConfig {
@@ -472,6 +477,77 @@ const SEALED_CLAIM_SLOTS: AsteroidSlot[] = [
   { id: 10, x: 1220, y: 580, radius: 30 },
 ];
 
+// Story scan targets live per sector. Each id matches a scan objective targetId
+// in createStoryConfig(); positions stay clear of the station, dock radius,
+// asteroid slots and gate rings so scanning never competes with docking or travel.
+const HOME_SCAN_TARGETS: ScanTargetDef[] = [
+  {
+    id: 'founders-plaque',
+    label: "Founders' plaque",
+    x: 1160,
+    y: 760,
+    radius: 90,
+  },
+];
+
+const INNER_RIM_SCAN_TARGETS: ScanTargetDef[] = [
+  {
+    id: 'vess-beacon',
+    label: "Vess's beacon",
+    x: 1520,
+    y: 780,
+    radius: 90,
+  },
+  {
+    id: 'derelict-log-1',
+    label: 'Derelict log shard 1',
+    x: 1180,
+    y: 880,
+    radius: 90,
+  },
+  {
+    id: 'derelict-log-2',
+    label: 'Derelict log shard 2',
+    x: 640,
+    y: 520,
+    radius: 90,
+  },
+  {
+    id: 'vess-transponder',
+    label: "Vess's transponder",
+    x: 360,
+    y: 680,
+    radius: 90,
+  },
+];
+
+const DEEP_FIELD_SCAN_TARGETS: ScanTargetDef[] = [
+  {
+    id: 'deep-relay-1',
+    label: 'Deep field relay fragment 1',
+    x: 1160,
+    y: 900,
+    radius: 90,
+  },
+  {
+    id: 'deep-relay-2',
+    label: 'Deep field relay fragment 2',
+    x: 1000,
+    y: 420,
+    radius: 90,
+  },
+];
+
+const SEALED_CLAIM_SCAN_TARGETS: ScanTargetDef[] = [
+  {
+    id: 'claim-core',
+    label: "Claim's core ledger",
+    x: 840,
+    y: 420,
+    radius: 90,
+  },
+];
+
 const HOME_THEME: SectorTheme = {
   background: 0x05070d,
   asteroidFill: 0x3b4350,
@@ -553,6 +629,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 1,
         },
       ]),
+      scanTargets: cloneScanTargets(HOME_SCAN_TARGETS),
       hazards: cloneHazards(HOME_HAZARDS),
       theme: { ...HOME_THEME },
     },
@@ -596,6 +673,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 2,
         },
       ]),
+      scanTargets: cloneScanTargets(INNER_RIM_SCAN_TARGETS),
       hazards: cloneHazards(INNER_RIM_HAZARDS),
       theme: { ...INNER_RIM_THEME },
     },
@@ -639,6 +717,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 3,
         },
       ]),
+      scanTargets: cloneScanTargets(DEEP_FIELD_SCAN_TARGETS),
       hazards: cloneHazards(DEEP_FIELD_HAZARDS),
       theme: { ...DEEP_FIELD_THEME },
     },
@@ -673,6 +752,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 0,
         },
       ]),
+      scanTargets: cloneScanTargets(SEALED_CLAIM_SCAN_TARGETS),
       hazards: cloneHazards(SEALED_CLAIM_HAZARDS),
       theme: { ...SEALED_CLAIM_THEME },
     },
@@ -1450,6 +1530,8 @@ export function createDefaultConfig(): GameConfig {
         hazardStorm: '#b58cff',
         hazardDebris: '#ffa25c',
         hazardRock: '#b0503a',
+        scanMarker: '#ffd166',
+        scanMarkerScanned: '#6c7a94',
         flameOuter: '#ffb347',
         flameInner: '#fff3b0',
         effectColors: {

@@ -223,6 +223,9 @@ function runStateError(value: unknown, config?: GameConfig): string | null {
   if (!isNonNegativeNumber(hull.value) || !isNonNegativeNumber(hull.max)) {
     return 'hull values are invalid';
   }
+  if (hull.value > hull.max) {
+    return 'hull.value exceeds hull.max';
+  }
   if (config) {
     const stats = deriveSkillStats(config, progression.skillRanks as Record<string, number>);
     if (hull.max !== stats.hullMax) {

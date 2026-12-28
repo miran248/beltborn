@@ -8,7 +8,8 @@ import {
   type StoryConfig,
   type StoryEvent,
 } from '../src/simulation/story';
-import { homeSector, input } from './helpers';
+import { homeSector, input, sectorById } from './helpers';
+import type { GameConfig, GateDef } from '../src/simulation/types';
 
 const DT = 1 / 60;
 
@@ -408,6 +409,107 @@ describe('simulation story wiring', () => {
     expect(sim.getSnapshot().docked).toBe(true);
   }
 
+  /** Restore the run with the ship parked at a point (headless stand-in for flying there). */
+  function placeShip(
+    sim: Simulation,
+    config: GameConfig,
+    x: number,
+    y: number,
+  ): Simulation {
+    const state = sim.getRunState();
+    return new Simulation(config, {
+      ...state,
+      ship: { ...state.ship, x, y, vx: 0, vy: 0 },
+    });
+  }
+
+  function findGatePath(
+    config: GameConfig,
+    fromSectorId: string,
+    toSectorId: string,
+  ): GateDef[] {
+    const queue: Array<{ sectorId: string; path: GateDef[] }> = [
+      { sectorId: fromSectorId, path: [] },
+    ];
+    const seen = new Set<string>([fromSectorId]);
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) break;
+      if (current.sectorId === toSectorId) return current.path;
+      for (const gate of sectorById(config, current.sectorId).gates) {
+        if (seen.has(gate.destinationSectorId)) continue;
+        seen.add(gate.destinationSectorId);
+        queue.push({
+          sectorId: gate.destinationSectorId,
+          path: [...current.path, gate],
+        });
+      }
+    }
+    throw new Error(`no gate path from ${fromSectorId} to ${toSectorId}`);
+  }
+
+  /** Park at each gate on the path and interact; the simulation travels for real. */
+  function travelTo(
+    sim: Simulation,
+    config: GameConfig,
+    sectorId: string,
+  ): Simulation {
+    let current = sim;
+    for (const gate of findGatePath(config, current.getSnapshot().sector.id, sectorId)) {
+      current = placeShip(current, config, gate.x, gate.y);
+      current.tick(input({ interactPressed: true }), DT);
+      expect(current.getSnapshot().sector.id).toBe(gate.destinationSectorId);
+    }
+    return current;
+  }
+
+  /**
+   * Fly to the scan target's sector, park inside its scan radius and press the
+   * playable interact input (the same edge the input layer sends for E / gamepad A).
+   */
+  function scanTarget(
+    sim: Simulation,
+    config: GameConfig,
+    targetId: string,
+  ): Simulation {
+    let current = sim;
+    const sector = config.sectors.find((candidate) =>
+      candidate.scanTargets.some((target) => target.id === targetId),
+    );
+    const target = sector?.scanTargets.find((candidate) => candidate.id === targetId);
+    if (!sector || !target) throw new Error(`missing scan target ${targetId}`);
+    if (current.getSnapshot().sector.id !== sector.id) {
+      current = travelTo(current, config, sector.id);
+    }
+    current = placeShip(current, config, target.x, target.y);
+    expect(current.getSnapshot().scanPrompt?.targetId).toBe(targetId);
+    current.tick(input({ interactPressed: true }), DT);
+    const scanned = current
+      .getSnapshot()
+      .scanTargets.find((candidate) => candidate.id === targetId);
+    expect(scanned?.scanned).toBe(true);
+    return current;
+  }
+
+  /** Park inside the current station's dock radius and press interact to dock. */
+  function dockAtStation(sim: Simulation, config: GameConfig): Simulation {
+    let current = sim;
+    if (current.getSnapshot().docked) {
+      current.tick(input({ interactPressed: true }), DT);
+      expect(current.getSnapshot().docked).toBe(false);
+    }
+    const station = current.getSnapshot().station;
+    current = placeShip(
+      current,
+      config,
+      station.x + station.dockRadius - 8,
+      station.y,
+    );
+    current.tick(input({ interactPressed: true }), DT);
+    expect(current.getSnapshot().docked).toBe(true);
+    return current;
+  }
+
   it('stays idle without startStory and exposes station-gated order acceptance once started', () => {
     const config = playConfig();
     const idle = new Simulation(config);
@@ -445,11 +547,12 @@ describe('simulation story wiring', () => {
 
   it('plays the whole campaign from new game to epilogue and post-game sandbox headlessly', () => {
     const config = playConfig();
-    const sim = new Simulation(config);
+    let sim = new Simulation(config);
     sim.startStory();
 
     // Chapter 1: real mining, docking and selling through the simulation; refined goods arrive
-    // through the refining report hook and world scans through the scan report hook.
+    // through the refining report hook, gates travel by pressing interact inside gate rings and
+    // world scans through the playable scan interaction (park at the target, press interact).
     for (let index = 0; index < 200; index += 1) {
       if (sim.getSnapshot().story?.activeMission?.id !== 'm01') break;
       sim.tick(miningInput, DT);
@@ -460,7 +563,7 @@ describe('simulation story wiring', () => {
     expect(snapshot.cargo.units['ore']).toBe(6);
     expect(snapshot.story?.activeMission?.id).toBe('m02');
 
-    dockEvent(sim);
+    sim = dockAtStation(sim, config);
     expect(sim.sellAll()).toEqual({ ok: true, units: 6, creditsEarned: 30 });
     snapshot = sim.getSnapshot();
     expect(snapshot.story?.completedMissionIds).toEqual(['m01', 'm02']);
@@ -469,11 +572,11 @@ describe('simulation story wiring', () => {
 
     sim.reportDelivery('ingot', 2);
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m04');
-    dockEvent(sim);
+    sim = dockAtStation(sim, config);
     sim.reportDelivery('alloy', 1);
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m05');
-    sim.reportScan('founders-plaque');
-    dockEvent(sim);
+    sim = scanTarget(sim, config, 'founders-plaque');
+    sim = dockAtStation(sim, config);
     snapshot = sim.getSnapshot();
     expect(snapshot.story?.activeMission?.id).toBe('m06');
     expect(snapshot.story?.completedChapterIds).toEqual(['chapter-1']);
@@ -481,20 +584,28 @@ describe('simulation story wiring', () => {
     drainTransmissions(sim);
 
     // Chapter 2: inner rim, Vess, the derelict claim.
-    sim.reportTravel('inner-rim');
+    sim = travelTo(sim, config, 'inner-rim');
+    snapshot = sim.getSnapshot();
+    expect(snapshot.sector.id).toBe('inner-rim');
+    expect(snapshot.story?.activeMission?.id).toBe('m06');
+    expect(snapshot.story?.activeMission?.objectives[0]).toMatchObject({
+      id: 'travel-inner-rim',
+      done: true,
+    });
     sim.recordStoryEvent({ type: 'mine', oreTypeId: 'rimstone', units: 8 });
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m07');
-    sim.reportScan('vess-beacon');
+    sim = scanTarget(sim, config, 'vess-beacon');
     sim.reportDelivery('rimstone', 8);
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m08');
-    sim.reportScan('derelict-log-1');
-    sim.reportScan('derelict-log-2');
+    sim = scanTarget(sim, config, 'derelict-log-1');
+    sim = scanTarget(sim, config, 'derelict-log-2');
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m09');
     sim.reportDelivery('catalyst', 1);
     sim.reportDelivery('rimstone', 6);
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m10');
-    sim.reportScan('vess-transponder');
-    dockEvent(sim);
+    sim = scanTarget(sim, config, 'vess-transponder');
+    sim = travelTo(sim, config, 'home-belt');
+    sim = dockAtStation(sim, config);
     snapshot = sim.getSnapshot();
     expect(snapshot.story?.activeMission?.id).toBe('m11');
     expect(snapshot.story?.completedChapterIds).toEqual(['chapter-1', 'chapter-2']);
@@ -502,21 +613,22 @@ describe('simulation story wiring', () => {
     drainTransmissions(sim);
 
     // Chapter 3: deep field, the relay, the sealed claim and the truth.
-    sim.reportTravel('deep-field');
+    sim = travelTo(sim, config, 'deep-field');
     sim.recordStoryEvent({ type: 'mine', oreTypeId: 'deep-cobalt', units: 8 });
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m12');
-    sim.reportScan('deep-relay-1');
-    sim.reportScan('deep-relay-2');
+    sim = scanTarget(sim, config, 'deep-relay-1');
+    sim = scanTarget(sim, config, 'deep-relay-2');
     snapshot = sim.getSnapshot();
     expect(snapshot.story?.activeMission?.id).toBe('m13');
     expect(snapshot.story?.unlockedGateIds).toContain('sealed-claim');
-    sim.reportTravel('sealed-claim');
+    sim = travelTo(sim, config, 'sealed-claim');
     sim.recordStoryEvent({ type: 'mine', oreTypeId: 'voidglass', units: 8 });
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m14');
-    sim.reportScan('claim-core');
+    sim = scanTarget(sim, config, 'claim-core');
     sim.reportDelivery('voidglass', 6);
     expect(sim.getSnapshot().story?.activeMission?.id).toBe('m15');
-    dockEvent(sim);
+    sim = travelTo(sim, config, 'home-belt');
+    sim = dockAtStation(sim, config);
     sim.reportDelivery('hull-panel', 1);
     snapshot = sim.getSnapshot();
     expect(snapshot.story?.phase).toBe('epilogue');
@@ -541,7 +653,7 @@ describe('simulation story wiring', () => {
     expect(snapshot.story?.generatedOrders).toHaveLength(config.story.generatedOrders.boardSize);
 
     // Post-game sandbox: docked generated orders are repeatable and pay credits into the run.
-    dockEvent(sim);
+    sim = dockAtStation(sim, config);
     const beforeOrder = sim.getSnapshot();
     const offer = beforeOrder.story?.generatedOrders[0];
     if (!offer) throw new Error('generated offer missing');

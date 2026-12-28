@@ -245,6 +245,16 @@ export interface GateDef {
   requiredChapter: number;
 }
 
+/** A scannable story landmark in a sector: fly inside its radius and interact to scan it. */
+export interface ScanTargetDef {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  /** Interaction radius: the ship can scan this target from anywhere inside it. */
+  radius: number;
+}
+
 export interface AsteroidFieldDef {
   slots: AsteroidSlot[];
   oreTypeId: string;
@@ -273,6 +283,7 @@ export interface SectorDef {
   station: StationDef;
   asteroids: AsteroidFieldDef;
   gates: GateDef[];
+  scanTargets: ScanTargetDef[];
   hazards: HazardsConfig;
   theme: SectorTheme;
 }
@@ -295,6 +306,8 @@ export interface ToonLookConfig {
   hazardStorm: string;
   hazardDebris: string;
   hazardRock: string;
+  scanMarker: string;
+  scanMarkerScanned: string;
   flameOuter: string;
   flameInner: string;
   effectColors: {
