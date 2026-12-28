@@ -130,18 +130,6 @@ export function checkSkillNodePurchase(
   return { ok: true };
 }
 
-export function canBuySkillNode(
-  config: GameConfig,
-  context: SkillPurchaseContext,
-  nodeId: string,
-): SkillPurchaseResult {
-  const node = findSkillNode(config, nodeId);
-  if (!node) {
-    return { ok: false, reason: 'unknown-node' };
-  }
-  return checkSkillNodePurchase(node, context);
-}
-
 /** Per-node rank and purchase availability for the read-only UI snapshot. */
 export function skillNodeStatuses(
   config: GameConfig,

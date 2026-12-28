@@ -6,7 +6,7 @@ import {
   deriveSkillStats,
   levelFromXp,
 } from '../src/simulation/progression';
-import { homeSector, input } from './helpers';
+import { homeSector, input, sectorById } from './helpers';
 
 const DT = 1 / 60;
 
@@ -490,6 +490,65 @@ describe('skill node effects', () => {
     expect(trader.sellAll()).toEqual({ ok: true, units: 10, creditsEarned: 54 });
   });
 
+  it('applies the sell multiplier per ore type to cargo across all four sectors', () => {
+    const config = createDefaultConfig();
+    const chain: Array<[string, string | null]> = [
+      ['home-belt', 'inner-rim'],
+      ['inner-rim', 'deep-field'],
+      ['deep-field', 'sealed-claim'],
+      ['sealed-claim', null],
+    ];
+    for (const [sectorId, nextSectorId] of chain) {
+      const sector = sectorById(config, sectorId);
+      if (nextSectorId === null) {
+        const returnGate = sector.gates[0];
+        if (!returnGate) throw new Error('missing return gate');
+        returnGate.x = 1000;
+        returnGate.y = 600;
+        sector.spawn = { x: 1000, y: 600 };
+        sector.station = { ...sector.station, x: 1100, y: 600 };
+      } else {
+        const gate = sector.gates.find(
+          (candidate) => candidate.destinationSectorId === nextSectorId,
+        );
+        if (!gate) throw new Error(`missing gate to ${nextSectorId}`);
+        gate.x = 1000;
+        gate.y = 600;
+        sector.spawn = { x: 1000, y: 600 };
+        sector.station = { ...sector.station, x: 1500, y: 600 };
+      }
+      sector.asteroids.slots = [{ id: 0, x: 850, y: 600, radius: 20 }];
+    }
+
+    const sim = fundedSim(config);
+    expect(sim.buySkillNode('market-contacts')).toEqual({ ok: true });
+    expect(sim.getSnapshot().skillStats.sellPriceMultiplier).toBeCloseTo(1.08);
+    sim.setPostGame(true);
+
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 850, y: 600 },
+      mine: true,
+    });
+    for (const [sectorId] of chain) {
+      for (let i = 0; i < 45; i += 1) sim.tick(mining, DT);
+      expect(sim.getSnapshot().sector.id).toBe(sectorId);
+      sim.tick(input({ interactPressed: true }), DT);
+    }
+    const snapshot = sim.getSnapshot();
+    expect(snapshot.sector.id).toBe('sealed-claim');
+    expect(snapshot.docked).toBe(true);
+    expect(snapshot.cargo.units).toEqual({
+      ore: 3,
+      rimstone: 3,
+      'deep-cobalt': 3,
+      voidglass: 3,
+    });
+    expect(snapshot.cargo.used).toBe(12);
+    // Per ore type, rounded: 16 + 39 + 81 + 162 = 298 (unscaled would be 276).
+    expect(sim.sellAll()).toEqual({ ok: true, units: 12, creditsEarned: 298 });
+  });
+
   it('compounds multipliers per rank and clamps ranks at the node max', () => {
     const config = createDefaultConfig();
     const single = deriveSkillStats(config, { 'market-contacts': 1 });
@@ -585,6 +644,36 @@ describe('progression and story integration', () => {
     expect(snapshot.progression.xp).toBe(30 + 70 + 35);
     expect(snapshot.progression.level).toBe(2);
     expect(snapshot.progression.skillPoints).toBe(0);
+  });
+});
+
+describe('progression travel carry-through', () => {
+  it('carries XP, level, node ranks and derived stats across gate travel', () => {
+    const config = createDefaultConfig();
+    const home = homeSector(config);
+    const gate = home.gates.find(
+      (candidate) => candidate.destinationSectorId === 'inner-rim',
+    );
+    if (!gate) throw new Error('missing gate to inner rim');
+    home.spawn = { x: gate.x, y: gate.y };
+    const sim = new Simulation(config);
+    sim.awardXp(250); // level 3, 2 points
+    expect(sim.buySkillNode('expanded-hold')).toEqual({ ok: true });
+    expect(sim.buySkillNode('improved-mining-laser')).toEqual({ ok: true });
+
+    sim.tick(input({ interactPressed: true }), DT);
+    const snapshot = sim.getSnapshot();
+    expect(snapshot.sector.id).toBe('inner-rim');
+    expect(snapshot.progression.xp).toBe(250);
+    expect(snapshot.progression.level).toBe(3);
+    expect(snapshot.progression.nodeRanks).toEqual({
+      'expanded-hold': 1,
+      'improved-mining-laser': 1,
+    });
+    expect(snapshot.progression.skillPoints).toBe(0);
+    expect(snapshot.cargo.capacity).toBe(40);
+    expect(snapshot.miningRate).toBe(8);
+    expect(snapshot.skillStats.miningRate).toBe(8);
   });
 });
 
