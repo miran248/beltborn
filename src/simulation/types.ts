@@ -42,8 +42,7 @@ export interface GameConfig {
     height: number;
   };
   view: {
-    height: number;
-    referenceWidth: number;
+    padding: number;
   };
   ship: {
     radius: number;
@@ -51,7 +50,6 @@ export interface GameConfig {
     thrustAcceleration: number;
     drag: number;
     maxSpeed: number;
-    lookAheadSeconds: number;
   };
   station: {
     id: string;

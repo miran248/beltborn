@@ -1,6 +1,10 @@
 import type { DeviceKind, GameConfig, Vec2 } from '../simulation/types';
 import {
+  applyDeadzone,
+  noseReticlePoint,
+  normalizeThrust,
   resolveActiveDevice,
+  thrustToWorld,
   type DeviceThresholds,
   type InputActivity,
 } from '../simulation/inputMode';
@@ -68,43 +72,44 @@ export class InputController {
       this.previousButtons = [];
     }
 
-    let thrust: Vec2 = { x: 0, y: 0 };
+    // Thrust is gathered in the ship's frame: x = strafe right, y = forward.
+    let localThrust: Vec2 = { x: 0, y: 0 };
     let aimDirection: Vec2 | null = null;
-    let aimPoint: Vec2 | null = null;
     let mine = false;
 
     if (this.activeDevice === 'keyboard') {
       const x = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
       const y = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-      thrust = this.normalizeThrust(x, y);
+      localThrust = normalizeThrust(x, y);
       const world = screenToWorld(this.mouseClientX, this.mouseClientY);
-      aimPoint = world;
       const dx = world.x - ship.x;
       const dy = world.y - ship.y;
-      if (Math.hypot(dx, dy) > 1e-6) {
-        aimDirection = { x: dx, y: dy };
+      const distance = Math.hypot(dx, dy);
+      if (distance > 1e-6) {
+        aimDirection = { x: dx / distance, y: dy / distance };
       }
       mine = this.mouseDown;
     } else if (pad) {
-      thrust = this.applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0));
-      const right = this.applyDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0));
+      const deadzone = this.thresholds.gamepadDeadzone;
+      localThrust = applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0), deadzone);
+      const right = applyDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), deadzone);
       const rightLength = Math.hypot(right.x, right.y);
       if (rightLength > 1e-6) {
-        const direction = { x: right.x / rightLength, y: right.y / rightLength };
-        aimDirection = direction;
-        aimPoint = {
-          x: ship.x + direction.x * this.config.mining.aimReticleDistance,
-          y: ship.y + direction.y * this.config.mining.aimReticleDistance,
-        };
-      } else {
-        aimPoint = {
-          x: ship.x + Math.cos(ship.angle) * this.config.mining.aimReticleDistance,
-          y: ship.y + Math.sin(ship.angle) * this.config.mining.aimReticleDistance,
-        };
+        aimDirection = { x: right.x / rightLength, y: right.y / rightLength };
       }
       const rightTrigger = pad.buttons[7];
       mine = rightTrigger ? rightTrigger.pressed || rightTrigger.value > 0.5 : false;
     }
+
+    const facing = aimDirection
+      ? Math.atan2(aimDirection.y, aimDirection.x)
+      : ship.angle;
+    const thrust = thrustToWorld(localThrust, facing);
+    const aimPoint = noseReticlePoint(
+      ship,
+      facing,
+      this.config.mining.aimReticleDistance,
+    );
 
     return {
       thrust,
@@ -246,24 +251,4 @@ export class InputController {
     return null;
   }
 
-  private applyDeadzone(ax: number, ay: number): Vec2 {
-    const magnitude = Math.hypot(ax, ay);
-    if (magnitude <= this.thresholds.gamepadDeadzone) {
-      return { x: 0, y: 0 };
-    }
-    const scaled = Math.min(
-      1,
-      (magnitude - this.thresholds.gamepadDeadzone) /
-        (1 - this.thresholds.gamepadDeadzone),
-    );
-    return { x: (ax / magnitude) * scaled, y: (ay / magnitude) * scaled };
-  }
-
-  private normalizeThrust(x: number, y: number): Vec2 {
-    const length = Math.hypot(x, y);
-    if (length > 1) {
-      return { x: x / length, y: y / length };
-    }
-    return { x, y };
-  }
 }
