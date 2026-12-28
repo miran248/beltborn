@@ -2,8 +2,8 @@ import type { GameConfig } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
 import type { ScreenPoint } from '../render/gameRenderer';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock';
+export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · M log';
+export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · Y log';
 
 export interface HudHandlers {
   onSellAll: () => void;
