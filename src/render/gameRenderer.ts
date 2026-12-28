@@ -144,6 +144,7 @@ export class GameRenderer {
   private stationWrapper: THREE.Group | null = null;
   private asteroidFlashColor = new THREE.Color(0xffffff);
   private lastRenderTime = 0;
+  private sectorGeneration = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -182,6 +183,8 @@ export class GameRenderer {
       beamGlow: look.beamGlow,
       reticle: look.reticle,
       ink: look.ink,
+      flameOuter: look.flameOuter,
+      flameInner: look.flameInner,
       colors: look.effectColors,
     });
 
@@ -344,6 +347,7 @@ export class GameRenderer {
 
   private setSector(sector: SectorDef): void {
     this.clearSector();
+    this.sectorGeneration += 1;
     this.currentSector = sector;
     const theme = sector.theme;
     this.asteroidFlashColor = new THREE.Color(theme.asteroidFlash);
@@ -529,7 +533,7 @@ export class GameRenderer {
 
   private addEnvironmentProps(sector: SectorDef): void {
     const look = this.config.presentation.look;
-    const root = this.sectorRoot;
+    const generation = this.sectorGeneration;
     for (const prop of this.config.presentation.environment.props) {
       const path = modelAssetPath(prop.model);
       if (!path) {
@@ -540,7 +544,7 @@ export class GameRenderer {
       const x = prop.xFraction * sector.width;
       const y = prop.yFraction * sector.height;
       void this.library.load(key).then((template) => {
-        if (!template || root !== this.sectorRoot) return;
+        if (!template || generation !== this.sectorGeneration) return;
         const instance = buildModelInstance(template, {
           up: 'y',
           extent: prop.size,
@@ -555,12 +559,13 @@ export class GameRenderer {
           },
         });
         instance.group.position.set(x, y, 0);
-        root.add(instance.group);
+        this.sectorRoot.add(instance.group);
       });
     }
   }
 
   private addStation(sector: SectorDef): void {
+    const generation = this.sectorGeneration;
     const wrapper = new THREE.Group();
     wrapper.position.set(sector.station.x, sector.station.y, 0);
     this.stationWrapper = wrapper;
@@ -574,7 +579,7 @@ export class GameRenderer {
     wrapper.add(fallback.group);
 
     void this.library.load('station').then((template) => {
-      if (!template || this.stationWrapper !== wrapper) return;
+      if (!template || generation !== this.sectorGeneration || this.stationWrapper !== wrapper) return;
       const instance = buildModelInstance(template, {
         up: 'z',
         extent: 155,
@@ -591,6 +596,7 @@ export class GameRenderer {
     const look = this.config.presentation.look;
     const variants = this.config.presentation.models.asteroidVariants;
     const theme = sector.theme;
+    const generation = this.sectorGeneration;
     for (const slot of sector.asteroids.slots) {
       const random = mulberry32(hashString(sector.id) + slot.id * 97);
       const wrapper = new THREE.Group();
@@ -630,6 +636,7 @@ export class GameRenderer {
       const key = modelKey;
       void this.library.load(key).then((template) => {
         if (!template) return;
+        if (generation !== this.sectorGeneration) return;
         const current = this.asteroidVisuals.get(slot.id);
         if (!current || current !== visual || current.usingModel) return;
         const instance = buildModelInstance(template, {
@@ -656,6 +663,7 @@ export class GameRenderer {
   private addGates(sector: SectorDef): void {
     const look = this.config.presentation.look;
     const theme = sector.theme;
+    const generation = this.sectorGeneration;
     for (const gate of sector.gates) {
       const wrapper = new THREE.Group();
       wrapper.position.set(gate.x, gate.y, 0);
@@ -678,7 +686,7 @@ export class GameRenderer {
       this.gateVisuals.set(gate.id, visual);
 
       void this.library.load('gate_simple').then((template) => {
-        if (!template || this.gateVisuals.get(gate.id) !== visual) return;
+        if (!template || generation !== this.sectorGeneration || this.gateVisuals.get(gate.id) !== visual) return;
         const instance = buildModelInstance(template, {
           up: 'y',
           extent: gate.radius * 2.1,
@@ -702,7 +710,7 @@ export class GameRenderer {
       inkColor: this.inkColor,
       inkThickness: look.inkThickness,
     };
-    const rockColor = new THREE.Color(theme.asteroidFill).lerp(new THREE.Color('#b0503a'), 0.35);
+    const rockColor = new THREE.Color(theme.asteroidFill).lerp(new THREE.Color(look.hazardRock), 0.35);
 
     for (const rock of sector.hazards.driftingRocks) {
       const wrapper = new THREE.Group();

@@ -118,12 +118,19 @@ export function canStartAudio(state: AudioGateState): boolean {
   return state.unlocked;
 }
 
-export function musicTrackForChapter(chapter: number | null | undefined): MusicTrack {
+/**
+ * Music follows the run's chapter loop (1..3); the post-game sandbox plays
+ * the fourth ambient loop so every committed track is reachable.
+ */
+export function musicTrackForChapter(
+  chapter: number | null | undefined,
+  postGame = false,
+): MusicTrack {
+  if (postGame) return 'chapter-4';
   const index = Number.isFinite(chapter) ? Math.round(chapter as number) : 1;
   if (index <= 1) return 'chapter-1';
   if (index === 2) return 'chapter-2';
-  if (index === 3) return 'chapter-3';
-  return 'chapter-4';
+  return 'chapter-3';
 }
 
 export function sfxForCue(cue: PresentationCue): SfxName | null {

@@ -179,6 +179,9 @@ export interface ToonLookConfig {
   flashWhite: string;
   hazardStorm: string;
   hazardDebris: string;
+  hazardRock: string;
+  flameOuter: string;
+  flameInner: string;
   effectColors: {
     sparks: string[];
     pickup: string[];

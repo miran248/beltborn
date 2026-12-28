@@ -45,12 +45,15 @@ mountAudioSettingsView(document.getElementById('hud') ?? document.body, audio);
 sim.startStory();
 const storyUi = new StoryUi({
   onAdvanceDialogue: () => {
+    audio.playSfx('ui-click');
     sim.advanceStoryDialogue();
   },
   onAcceptSideOrder: (id) => {
+    audio.playSfx('ui-click');
     sim.acceptSideOrder(id);
   },
   onAcceptGeneratedOrder: (id) => {
+    audio.playSfx('ui-click');
     sim.acceptGeneratedOrder(id);
   },
 });
@@ -106,7 +109,7 @@ function frame(now: number): void {
   input.setBlockingDialogue(snapshot.story?.blockingDialogue === true);
   renderer.render(snapshot, presentationFrame);
   audio.applyFrame(presentationFrame);
-  audio.setMusic(musicTrackForChapter(snapshot.chapter));
+  audio.setMusic(musicTrackForChapter(snapshot.chapter, snapshot.postGame));
   hud.update(snapshot);
   storyUi.update(snapshot);
   hud.updateStationLabel(

@@ -75,10 +75,13 @@ export function derivePresentationFrame(
     return { cues, loops: loopState(next, options) };
   }
 
-  // Travelling through a gate rebuilds the sector; only the travel cue fires.
+  // A sector change is either a gate jump or a tow home after hull breach.
   if (previous.sector.id !== next.sector.id) {
+    const towed = next.towCount > previous.towCount;
     return {
-      cues: [{ kind: 'gate-travel', sectorName: next.sector.name }],
+      cues: [
+        towed ? { kind: 'docked' } : { kind: 'gate-travel', sectorName: next.sector.name },
+      ],
       loops: loopState(next, options),
     };
   }

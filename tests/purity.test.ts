@@ -15,6 +15,16 @@ const uiSources = import.meta.glob('../src/ui/*.ts', {
   import: 'default',
   eager: true,
 }) as Record<string, string>;
+const presentationSources = import.meta.glob('../src/presentation/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const audioSources = import.meta.glob('../src/audio/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 /** Module specifiers of runtime (non type-only) import statements. */
 function runtimeImports(source: string): string[] {
@@ -40,10 +50,17 @@ describe('module boundaries', () => {
     }
   });
 
-  it('keeps runtime imports of simulation modules out of src/render and src/ui', () => {
+  it('keeps runtime imports of simulation modules out of render, ui, presentation and audio', () => {
     expect(Object.keys(renderSources).length).toBeGreaterThan(0);
     expect(Object.keys(uiSources).length).toBeGreaterThan(0);
-    for (const [file, source] of Object.entries({ ...renderSources, ...uiSources })) {
+    expect(Object.keys(presentationSources).length).toBeGreaterThan(0);
+    expect(Object.keys(audioSources).length).toBeGreaterThan(0);
+    for (const [file, source] of Object.entries({
+      ...renderSources,
+      ...uiSources,
+      ...presentationSources,
+      ...audioSources,
+    })) {
       for (const specifier of runtimeImports(source)) {
         expect(
           specifier.includes('/simulation/') || specifier.startsWith('./simulation'),

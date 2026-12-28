@@ -206,6 +206,9 @@ describe('presentation config', () => {
       'flashWhite',
       'hazardStorm',
       'hazardDebris',
+      'hazardRock',
+      'flameOuter',
+      'flameInner',
     ];
     for (const key of colorKeys) {
       expect(look[key], key).toMatch(/^#[0-9a-fA-F]{6}$/);

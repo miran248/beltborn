@@ -1211,6 +1211,9 @@ export function createDefaultConfig(): GameConfig {
         flashWhite: '#ffffff',
         hazardStorm: '#b58cff',
         hazardDebris: '#ffa25c',
+        hazardRock: '#b0503a',
+        flameOuter: '#ffb347',
+        flameInner: '#fff3b0',
         effectColors: {
           sparks: ['#7df9ff', '#cfe6ff', '#ffd166'],
           pickup: ['#ffd166', '#f7e2b4', '#7df9ff'],

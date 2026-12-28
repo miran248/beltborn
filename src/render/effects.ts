@@ -14,6 +14,8 @@ export interface EffectsStyle {
   beamGlow: string;
   reticle: string;
   ink: string;
+  flameOuter: string;
+  flameInner: string;
   colors: {
     sparks: readonly string[];
     pickup: readonly string[];
@@ -159,8 +161,8 @@ export class EffectsSystem {
     this.scene.add(this.reticleGroup);
 
     // Thrust flames are added to the ship group by attachShip().
-    const flameMaterial = new THREE.MeshBasicMaterial({ color: 0xffb347 });
-    const flameInnerMaterial = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+    const flameMaterial = new THREE.MeshBasicMaterial({ color: this.style.flameOuter });
+    const flameInnerMaterial = new THREE.MeshBasicMaterial({ color: this.style.flameInner });
     this.thrusterGroup.visible = false;
     for (const side of [-1, 1]) {
       const outerGeometry = new THREE.ConeGeometry(2.5, 11, 6);

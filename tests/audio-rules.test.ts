@@ -129,14 +129,15 @@ describe('audio settings rules', () => {
     expect(canStartAudio(gate)).toBe(false);
   });
 
-  it('maps chapters to the 4 ambient chapter loops and clamps out-of-range values', () => {
+  it('maps chapters 1..3 to their loops and the post-game to the fourth loop', () => {
     expect(musicTrackForChapter(1)).toBe('chapter-1');
     expect(musicTrackForChapter(2)).toBe('chapter-2');
     expect(musicTrackForChapter(3)).toBe('chapter-3');
-    expect(musicTrackForChapter(4)).toBe('chapter-4');
+    expect(musicTrackForChapter(3, true)).toBe('chapter-4');
+    expect(musicTrackForChapter(1, true)).toBe('chapter-4');
     expect(musicTrackForChapter(undefined)).toBe('chapter-1');
     expect(musicTrackForChapter(0)).toBe('chapter-1');
-    expect(musicTrackForChapter(99)).toBe('chapter-4');
+    expect(musicTrackForChapter(99)).toBe('chapter-3');
   });
 });
 
@@ -250,7 +251,7 @@ describe('derivePresentationFrame', () => {
     expect(derivePresentationFrame(after, after, OPTIONS).cues).toEqual([]);
   });
 
-  it('fires gate-travel alone when the sector changes', () => {
+  it('fires gate-travel alone when the sector changes by gate', () => {
     const before = baseSnapshot();
     const after = baseSnapshot({
       sector: { ...before.sector, id: 'inner-rim', name: 'Inner Rim' },
@@ -258,6 +259,16 @@ describe('derivePresentationFrame', () => {
     });
     const frame = derivePresentationFrame(before, after, OPTIONS);
     expect(frame.cues).toEqual([{ kind: 'gate-travel', sectorName: 'Inner Rim' }]);
+  });
+
+  it('reports a tow home as a dock cue, not a gate jump', () => {
+    const before = baseSnapshot({ towCount: 0 });
+    const after = baseSnapshot({
+      sector: { ...before.sector, id: 'inner-rim', name: 'Inner Rim' },
+      towCount: 1,
+      docked: true,
+    });
+    expect(derivePresentationFrame(before, after, OPTIONS).cues).toEqual([{ kind: 'docked' }]);
   });
 
   it('fires mission-complete for newly completed story missions', () => {
