@@ -18,6 +18,14 @@ export interface ShipPose {
   angle: number;
 }
 
+export interface UiNav {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  confirm: boolean;
+}
+
 export class InputController {
   private readonly thresholds: DeviceThresholds;
   private readonly keys = new Set<string>();
@@ -28,6 +36,15 @@ export class InputController {
   private mouseMoveAccumulator = 0;
   private pendingInteract = false;
   private pendingCancel = false;
+  private pendingSkillTree = false;
+  private overlayOpen = false;
+  private pendingUiNav: UiNav = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    confirm: false,
+  };
   private pendingMenuUp = false;
   private pendingMenuDown = false;
   private pendingMenuConfirm = false;
@@ -65,13 +82,47 @@ export class InputController {
     this.cleanup.length = 0;
   }
 
-  /** One-shot dock/cancel presses are consumed by the first sim step of a frame. */
+  /** One-shot dock/cancel/skill-tree presses are consumed by the first sim step of a frame. */
   actionsConsumed(): void {
+    this.pendingInteract = false;
+    this.pendingCancel = false;
+    this.pendingSkillTree = false;
+  }
+
+  /**
+   * Tells the adapter whether the modal skill tree is open, so gameplay
+   * interact presses (E/A) do not leak into a later simulation tick while
+   * the same A press is confirming a UI button.
+   */
+  setOverlayOpen(open: boolean): void {
+    if (this.overlayOpen === open) return;
+    this.overlayOpen = open;
+    if (open) {
+      this.pendingInteract = false;
+      this.pendingMenuUp = false;
+      this.pendingMenuDown = false;
+      this.pendingMenuConfirm = false;
+    }
+  }
+
+  /** Drops unconsumed dock/interact edges when a UI button opens or closes the modal. */
+  clearGameplayEdges(): void {
     this.pendingInteract = false;
     this.pendingCancel = false;
     this.pendingMenuUp = false;
     this.pendingMenuDown = false;
     this.pendingMenuConfirm = false;
+  }
+
+  /** One-shot gamepad UI navigation edges, drained once per frame by the HUD. */
+  consumeUiNav(): UiNav {
+    const nav = { ...this.pendingUiNav };
+    this.pendingUiNav.up = false;
+    this.pendingUiNav.down = false;
+    this.pendingUiNav.left = false;
+    this.pendingUiNav.right = false;
+    this.pendingUiNav.confirm = false;
+    return nav;
   }
 
   /** Main passes the current dock state so A confirms dock buttons while docked. */
@@ -154,6 +205,7 @@ export class InputController {
       mine,
       interactPressed: this.pendingInteract,
       cancelPressed: this.pendingCancel,
+      skillTreePressed: this.pendingSkillTree,
       activeDevice: this.activeDevice,
       menuUp: this.pendingMenuUp,
       menuDown: this.pendingMenuDown,
@@ -184,22 +236,30 @@ export class InputController {
       keyEvent.preventDefault();
     }
     if (!keyEvent.repeat) {
-      if (keyEvent.code === 'KeyE') this.pendingInteract = true;
-      if (keyEvent.code === 'Escape' && !this.blockingDialogue) {
+      if (keyEvent.code === 'KeyE' && !this.overlayOpen) {
+        this.pendingInteract = true;
+      }
+      if (
+        keyEvent.code === 'Escape' &&
+        (!this.blockingDialogue || this.overlayOpen)
+      ) {
         this.pendingCancel = true;
       }
-      if (!this.blockingDialogue) {
-        if (keyEvent.code === 'ArrowUp') this.pendingMenuUp = true;
-        if (keyEvent.code === 'ArrowDown') this.pendingMenuDown = true;
-        if (keyEvent.code === 'Enter' || keyEvent.code === 'Space') {
-          this.pendingMenuConfirm = true;
+      if (keyEvent.code === 'KeyK') this.pendingSkillTree = true;
+      if (!this.overlayOpen) {
+        if (!this.blockingDialogue) {
+          if (keyEvent.code === 'ArrowUp') this.pendingMenuUp = true;
+          if (keyEvent.code === 'ArrowDown') this.pendingMenuDown = true;
+          if (keyEvent.code === 'Enter' || keyEvent.code === 'Space') {
+            this.pendingMenuConfirm = true;
+          }
+        } else if (
+          this.docked &&
+          (keyEvent.code === 'Enter' || keyEvent.code === 'Space')
+        ) {
+          // Behind the blocking dialogue modal, confirm advances the dialogue.
+          this.pendingInteract = true;
         }
-      } else if (
-        this.docked &&
-        (keyEvent.code === 'Enter' || keyEvent.code === 'Space')
-      ) {
-        // Behind the blocking dialogue modal, confirm advances the dialogue.
-        this.pendingInteract = true;
       }
     }
   };
@@ -272,6 +332,13 @@ export class InputController {
     this.previousButtons = [];
     this.previousStickUp = false;
     this.previousStickDown = false;
+    this.pendingUiNav = {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      confirm: false,
+    };
   };
 
   private readonly handleContextMenu = (event: Event): void => {
@@ -297,19 +364,38 @@ export class InputController {
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
           if (index === 0) {
-            // A advances blocking dialogue, docks while flying, or confirms a dock button.
-            if (this.blockingDialogue) this.pendingInteract = true;
-            else if (this.docked) this.pendingMenuConfirm = true;
-            else this.pendingInteract = true;
+            // A confirms the open modal, advances dialogue, confirms a dock
+            // button while docked, or docks/travels while flying.
+            if (this.overlayOpen) {
+              this.pendingUiNav.confirm = true;
+            } else if (this.blockingDialogue) {
+              this.pendingInteract = true;
+            } else if (this.docked) {
+              this.pendingMenuConfirm = true;
+            } else {
+              this.pendingInteract = true;
+            }
           }
-          if (index === 1 && !this.blockingDialogue) {
+          if (
+            index === 1 &&
+            (!this.blockingDialogue || this.overlayOpen)
+          ) {
             this.pendingCancel = true;
           }
-          if (index === 12 && !this.blockingDialogue) {
-            this.pendingMenuUp = true;
+          if (index === 2) this.pendingSkillTree = true;
+          if (index === 12) {
+            if (this.overlayOpen) this.pendingUiNav.up = true;
+            else if (!this.blockingDialogue) this.pendingMenuUp = true;
           }
-          if (index === 13 && !this.blockingDialogue) {
-            this.pendingMenuDown = true;
+          if (index === 13) {
+            if (this.overlayOpen) this.pendingUiNav.down = true;
+            else if (!this.blockingDialogue) this.pendingMenuDown = true;
+          }
+          if (index === 14 && this.overlayOpen) {
+            this.pendingUiNav.left = true;
+          }
+          if (index === 15 && this.overlayOpen) {
+            this.pendingUiNav.right = true;
           }
         }
       }
@@ -327,7 +413,10 @@ export class InputController {
     const vertical = axes[1] ?? 0;
     const stickUp = vertical <= -0.6;
     const stickDown = vertical >= 0.6;
-    if (this.docked && !this.blockingDialogue) {
+    if (this.overlayOpen) {
+      if (stickUp && !this.previousStickUp) this.pendingUiNav.up = true;
+      if (stickDown && !this.previousStickDown) this.pendingUiNav.down = true;
+    } else if (this.docked && !this.blockingDialogue) {
       if (stickUp && !this.previousStickUp) this.pendingMenuUp = true;
       if (stickDown && !this.previousStickDown) this.pendingMenuDown = true;
     }
@@ -345,5 +434,4 @@ export class InputController {
     }
     return null;
   }
-
 }
