@@ -682,9 +682,9 @@ function createSectors(): SectorDef[] {
 function createStoryConfig(): StoryConfig {
   return {
     speakers: [
-      { id: 'nine', name: 'Nine', portrait: '/assets/portraits/nine.png' },
-      { id: 'marrow', name: 'Marrow', portrait: '/assets/portraits/marrow.png' },
-      { id: 'vess', name: 'Vess', portrait: '/assets/portraits/vess.png' },
+      { id: 'nine', name: 'Nine', portrait: '/portraits/nine.png' },
+      { id: 'marrow', name: 'Marrow', portrait: '/portraits/marrow.png' },
+      { id: 'vess', name: 'Vess', portrait: '/portraits/vess.png' },
       { id: 'log', name: "Previous owner's log" },
     ],
     gateIds: ['inner-rim', 'deep-field', 'sealed-claim'],
@@ -1428,6 +1428,64 @@ export function createDefaultConfig(): GameConfig {
       mouseMoveThreshold: 6,
     },
     story: createStoryConfig(),
+    presentation: {
+      camera: {
+        shadowMapSize: 2048,
+      },
+      look: {
+        sectorPlate: '#2f4468',
+        sectorPlateRim: '#101a30',
+        ink: '#0b1220',
+        skyLight: '#dff1ff',
+        groundLight: '#3a4a66',
+        sunLight: '#fff1d0',
+        sunIntensity: 1.25,
+        ambientIntensity: 0.55,
+        toonSteps: 3,
+        inkThickness: 5.5,
+        beamCore: '#7df9ff',
+        beamGlow: '#2fd6e8',
+        reticle: '#ffd166',
+        flashWhite: '#ffffff',
+        hazardStorm: '#b58cff',
+        hazardDebris: '#ffa25c',
+        hazardRock: '#b0503a',
+        flameOuter: '#ffb347',
+        flameInner: '#fff3b0',
+        effectColors: {
+          sparks: ['#7df9ff', '#cfe6ff', '#ffd166'],
+          pickup: ['#ffd166', '#f7e2b4', '#7df9ff'],
+          debris: ['#d98a62', '#f2a23a', '#f7e2b4', '#2fb6a8', '#ff7a59'],
+          thrust: ['#cfe6ff', '#9fd8ff', '#f7e2b4'],
+        },
+      },
+      environment: {
+        props: [
+          { model: 'satelliteDish_large', xFraction: 0.165, yFraction: 0.25, size: 120, rotationDegrees: 20 },
+          { model: 'structure', xFraction: 0.845, yFraction: 0.25, size: 86, rotationDegrees: -15 },
+          { model: 'satelliteDish_large', xFraction: 0.165, yFraction: 0.783, size: 110, rotationDegrees: -35 },
+          { model: 'rocks_smallA', xFraction: 0.85, yFraction: 0.775, size: 110, rotationDegrees: 40 },
+        ],
+      },
+      models: {
+        asteroidVariants: [
+          'rock_largeA',
+          'rock_largeB',
+          'rock_crystalsLargeA',
+          'rock',
+          'meteor_detailed',
+          'rock_crystals',
+        ],
+      },
+      audio: {
+        musicFadeSeconds: 1.2,
+        loopFadeSeconds: 0.08,
+        beamLoopGain: 0.45,
+        thrustLoopGain: 0.5,
+        thrustMinSpeedRatio: 0.05,
+        thrustFullSpeedRatio: 0.7,
+      },
+    },
   };
 }
 

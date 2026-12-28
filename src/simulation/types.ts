@@ -76,6 +76,8 @@ export interface ProgressionConfig {
   nodes: SkillNodeDef[];
 }
 
+export type CharacterId = 'nine' | 'marrow' | 'vess';
+
 export interface OreType {
   id: string;
   name: string;
@@ -275,6 +277,68 @@ export interface SectorDef {
   theme: SectorTheme;
 }
 
+export interface ToonLookConfig {
+  sectorPlate: string;
+  sectorPlateRim: string;
+  ink: string;
+  skyLight: string;
+  groundLight: string;
+  sunLight: string;
+  sunIntensity: number;
+  ambientIntensity: number;
+  toonSteps: number;
+  inkThickness: number;
+  beamCore: string;
+  beamGlow: string;
+  reticle: string;
+  flashWhite: string;
+  hazardStorm: string;
+  hazardDebris: string;
+  hazardRock: string;
+  flameOuter: string;
+  flameInner: string;
+  effectColors: {
+    sparks: string[];
+    pickup: string[];
+    debris: string[];
+    thrust: string[];
+  };
+}
+
+/**
+ * Environment prop placement is stored as a fraction of the sector size so
+ * the same prop set works across all four sectors.
+ */
+export interface EnvironmentPropConfig {
+  model: string;
+  xFraction: number;
+  yFraction: number;
+  /** Larger horizontal extent in world units. */
+  size: number;
+  rotationDegrees: number;
+}
+
+export interface PresentationConfig {
+  camera: {
+    shadowMapSize: number;
+  };
+  look: ToonLookConfig;
+  environment: {
+    props: EnvironmentPropConfig[];
+  };
+  models: {
+    asteroidVariants: string[];
+  };
+  audio: {
+    musicFadeSeconds: number;
+    loopFadeSeconds: number;
+    beamLoopGain: number;
+    thrustLoopGain: number;
+    thrustMinSpeedRatio: number;
+    thrustFullSpeedRatio: number;
+  };
+}
+
 export interface GameConfig {
   fixedTimestep: number;
   startSectorId: string;
@@ -318,4 +382,5 @@ export interface GameConfig {
     mouseMoveThreshold: number;
   };
   story: StoryConfig;
+  presentation: PresentationConfig;
 }

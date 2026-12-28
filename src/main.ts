@@ -18,15 +18,27 @@ import {
 } from './app/shellModel';
 import { autoSaveShouldWrite } from './simulation/save';
 import type { DeviceKind } from './simulation/types';
+import { AudioEngine } from './audio/audioEngine';
+import { musicTrackForChapter } from './audio/audioRules';
+import { derivePresentationFrame, type PresentationFrame } from './presentation/cues';
+import type { SimSnapshot } from './simulation/simulation';
 
 const canvas = document.getElementById('game');
 if (!(canvas instanceof HTMLCanvasElement)) {
   throw new Error('beltborn: #game canvas is missing');
 }
 
+const EMPTY_FRAME: PresentationFrame = {
+  cues: [],
+  loops: { miningBeam: false, thrust: 0 },
+};
+
 const config = defaultConfig;
 const renderer = new GameRenderer(canvas, config);
 const store = new SaveStore(createBrowserStorage(), config);
+const defaultSettings = defaultSettingsFromConfig(config);
+const loadedSettings = store.loadSettings(defaultSettings);
+const audio = new AudioEngine(config, { initialVolumes: loadedSettings });
 
 let sim: Simulation | null = null;
 let lastWrittenRevision = 0;
@@ -37,31 +49,38 @@ const input = new InputController(config, canvas);
 
 const hud = new Hud(config, {
   onSellAll: () => {
+    audio.playSfx('ui-click');
     sim?.sellAll();
   },
   onUndock: () => {
     sim?.undock();
   },
   onBuySkillNode: (id) => {
+    audio.playSfx('ui-click');
     sim?.buySkillNode(id);
   },
   onRespec: () => {
+    audio.playSfx('ui-click');
     sim?.respecSkillTree();
   },
   onOpenSkillTree: () => {
+    audio.playSfx('ui-click');
     input.actionsConsumed();
     input.consumeInteract();
     sim?.openSkillTree();
   },
   onCloseSkillTree: () => {
+    audio.playSfx('ui-click');
     input.actionsConsumed();
     input.consumeInteract();
     sim?.closeSkillTree();
   },
   onRefine: (recipeId) => {
+    audio.playSfx('ui-click');
     sim?.refine(recipeId);
   },
   onRepair: () => {
+    audio.playSfx('ui-click');
     sim?.repairHull();
   },
 });
@@ -70,19 +89,20 @@ const hud = new Hud(config, {
 // constructed after Hud and before the first frame.
 const storyUi = new StoryUi({
   onAdvanceDialogue: () => {
+    audio.playSfx('ui-click');
     sim?.advanceStoryDialogue();
   },
   onAcceptSideOrder: (id) => {
+    audio.playSfx('ui-click');
     sim?.acceptSideOrder(id);
   },
   onAcceptGeneratedOrder: (id) => {
+    audio.playSfx('ui-click');
     sim?.acceptGeneratedOrder(id);
   },
 });
 storyUi.setVisible(false);
 
-const defaultSettings = defaultSettingsFromConfig(config);
-const loadedSettings = store.loadSettings(defaultSettings);
 const bootSave = store.loadSave();
 
 let shellState: ShellState = initialShellState(
@@ -94,6 +114,8 @@ if (bootSave.status === 'discarded') {
 }
 
 let lastDevice: DeviceKind = 'keyboard';
+let previousSnapshot: SimSnapshot | null = null;
+let nextGamepadUnlockAttempt = 0;
 
 const shellUi = new ShellUi({
   onEvent: (event) => {
@@ -104,6 +126,7 @@ const shellUi = new ShellUi({
 function handleShellEvent(event: ShellEvent): void {
   const result = reduceShell(shellState, event);
   shellState = result.state;
+  audio.setVolumes(shellState.settings);
   for (const effect of result.effects) {
     applyShellEffect(effect);
   }
@@ -120,6 +143,7 @@ function applyShellEffect(effect: ShellEffect): void {
       sim = new Simulation(config);
       sim.startStory();
       lastWrittenRevision = 0;
+      previousSnapshot = null;
       input.actionsConsumed();
       shellState = {
         ...shellState,
@@ -132,10 +156,12 @@ function applyShellEffect(effect: ShellEffect): void {
       if (result.status === 'loaded') {
         sim = new Simulation(config, result.state);
         lastWrittenRevision = 0;
+        previousSnapshot = null;
         input.actionsConsumed();
       } else {
         sim = null;
         lastWrittenRevision = 0;
+        previousSnapshot = null;
         shellState = {
           ...shellState,
           screen: 'title',
@@ -151,14 +177,21 @@ function applyShellEffect(effect: ShellEffect): void {
     }
     case 'save-settings':
       store.writeSettings(shellState.settings);
+      audio.setVolumes(shellState.settings);
       break;
     case 'quit-to-title':
       sim = null;
       lastWrittenRevision = 0;
+      previousSnapshot = null;
       input.actionsConsumed();
       break;
   }
 }
+
+const frameOptions = {
+  minThrustSpeed: config.ship.maxSpeed * config.presentation.audio.thrustMinSpeedRatio,
+  fullThrustSpeed: config.ship.maxSpeed * config.presentation.audio.thrustFullSpeedRatio,
+};
 
 const screenToWorld = (clientX: number, clientY: number) =>
   renderer.screenToWorld(clientX, clientY);
@@ -177,6 +210,10 @@ function frame(now: number): void {
   const pose = preSnapshot ? preSnapshot.ship : { x: 0, y: 0, angle: 0 };
   const sampled = input.sample(pose, sim ? screenToWorld : dummyScreenToWorld);
   lastDevice = sampled.activeDevice;
+  if (!audio.unlocked && sampled.activeDevice === 'gamepad' && now >= nextGamepadUnlockAttempt) {
+    nextGamepadUnlockAttempt = now + 1000;
+    void audio.unlock();
+  }
   const missionLogOpen = storyUi.isLogOpen();
   const skillTreeOpen = preSnapshot ? preSnapshot.progression.skillTreeOpen : false;
   const route = routeFrameInput(
@@ -297,7 +334,17 @@ function frame(now: number): void {
 
   const playing = shellState.screen === 'playing';
   if (snapshot) {
-    renderer.render(snapshot);
+    if (playing) {
+      const presentationFrame = derivePresentationFrame(previousSnapshot, snapshot, frameOptions);
+      previousSnapshot = snapshot;
+      renderer.render(snapshot, presentationFrame);
+      audio.applyFrame(presentationFrame);
+    } else {
+      previousSnapshot = snapshot;
+      renderer.render(snapshot, EMPTY_FRAME);
+      audio.applyFrame(EMPTY_FRAME);
+    }
+    audio.setMusic(musicTrackForChapter(snapshot.chapter, snapshot.postGame));
     // StoryUi renders the order board into the dock panel before Hud composes
     // its dock focus order, so Accept buttons are reachable on the same frame.
     storyUi.setVisible(playing);
@@ -310,6 +357,9 @@ function frame(now: number): void {
       renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
     );
   } else {
+    previousSnapshot = null;
+    audio.applyFrame(EMPTY_FRAME);
+    audio.setMusic('title');
     hud.setVisible(false);
     storyUi.setVisible(false);
   }

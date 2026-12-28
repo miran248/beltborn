@@ -15,6 +15,20 @@ const uiSources = import.meta.glob('../src/ui/*.ts', {
   import: 'default',
   eager: true,
 }) as Record<string, string>;
+const presentationSources = import.meta.glob('../src/presentation/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const audioSources = import.meta.glob('../src/audio/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const textSources = import.meta.glob(
+  ['../src/**/*.{ts,css}', '../*.md', '../index.html', '../vite.config.ts'],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
 
 /** Module specifiers of runtime (non type-only) import statements. */
 function runtimeImports(source: string): string[] {
@@ -40,10 +54,25 @@ describe('module boundaries', () => {
     }
   });
 
-  it('keeps runtime imports of simulation modules out of src/render and src/ui', () => {
+  it('commits no git merge conflict markers in source, styles or docs', () => {
+    expect(Object.keys(textSources).length).toBeGreaterThan(10);
+    const marker = new RegExp('^(<' + '{7}|' + '=' + '{7}|' + '>' + '{7})', 'm');
+    for (const [file, source] of Object.entries(textSources)) {
+      expect(marker.test(source), `${file} has conflict markers`).toBe(false);
+    }
+  });
+
+  it('keeps runtime imports of simulation modules out of render, ui, presentation and audio', () => {
     expect(Object.keys(renderSources).length).toBeGreaterThan(0);
     expect(Object.keys(uiSources).length).toBeGreaterThan(0);
-    for (const [file, source] of Object.entries({ ...renderSources, ...uiSources })) {
+    expect(Object.keys(presentationSources).length).toBeGreaterThan(0);
+    expect(Object.keys(audioSources).length).toBeGreaterThan(0);
+    for (const [file, source] of Object.entries({
+      ...renderSources,
+      ...uiSources,
+      ...presentationSources,
+      ...audioSources,
+    })) {
       for (const specifier of runtimeImports(source)) {
         expect(
           specifier.includes('/simulation/') || specifier.startsWith('./simulation'),

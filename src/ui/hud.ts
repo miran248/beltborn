@@ -159,47 +159,47 @@ export class Hud {
 
     const stats = document.createElement('div');
     stats.className = 'hud-stats';
-    const creditsLine = document.createElement('div');
-    creditsLine.append('Credits: ');
-    this.creditsValue = document.createElement('span');
-    creditsLine.append(this.creditsValue);
-    const cargoLine = document.createElement('div');
-    cargoLine.append('Cargo: ');
-    this.cargoValue = document.createElement('span');
-    cargoLine.append(this.cargoValue);
-    const hullLine = document.createElement('div');
-    hullLine.append('Hull: ');
-    this.hullValue = document.createElement('span');
-    hullLine.append(this.hullValue);
+    const makeChip = (className: string, label: string): { chip: HTMLDivElement; value: HTMLSpanElement } => {
+      const chip = document.createElement('div');
+      chip.className = `hud-chip ${className}`;
+      const labelElement = document.createElement('span');
+      labelElement.className = 'hud-chip-label';
+      labelElement.textContent = label;
+      const value = document.createElement('span');
+      value.className = 'hud-chip-value';
+      chip.append(labelElement, value);
+      return { chip, value };
+    };
+    const credits = makeChip('hud-chip-credits', 'Credits');
+    this.creditsValue = credits.value;
+    const cargo = makeChip('hud-chip-cargo', 'Cargo');
+    this.cargoValue = cargo.value;
+    const hull = makeChip('hud-chip-hull', 'Hull');
+    this.hullValue = hull.value;
     const hullBar = document.createElement('div');
     hullBar.className = 'hull-bar';
     this.hullBarFill = document.createElement('div');
     this.hullBarFill.className = 'hull-bar-fill';
     hullBar.append(this.hullBarFill);
-    const levelLine = document.createElement('div');
-    levelLine.append('Level ');
-    this.levelValue = document.createElement('span');
-    levelLine.append(this.levelValue, ' · ');
+    hull.chip.append(hullBar);
+    const level = makeChip('hud-chip-level', 'Level');
+    this.levelValue = level.value;
     this.xpValue = document.createElement('span');
-    levelLine.append(this.xpValue);
-    const pointsLine = document.createElement('div');
-    pointsLine.append('Skill points: ');
-    this.pointsValue = document.createElement('span');
-    pointsLine.append(this.pointsValue);
-    const sectorLine = document.createElement('div');
-    sectorLine.append('Sector: ');
-    this.sectorValue = document.createElement('span');
-    sectorLine.append(this.sectorValue);
+    this.xpValue.className = 'hud-chip-xp';
+    level.chip.append(this.xpValue);
+    const points = makeChip('hud-chip-points', 'Points');
+    this.pointsValue = points.value;
+    const sector = makeChip('hud-chip-sector', 'Sector');
+    this.sectorValue = sector.value;
     this.objectiveValue = document.createElement('div');
     this.objectiveValue.className = 'hud-objective';
     stats.append(
-      creditsLine,
-      cargoLine,
-      hullLine,
-      hullBar,
-      levelLine,
-      pointsLine,
-      sectorLine,
+      credits.chip,
+      cargo.chip,
+      hull.chip,
+      level.chip,
+      points.chip,
+      sector.chip,
       this.objectiveValue,
     );
 
@@ -234,9 +234,16 @@ export class Hud {
     panel.className = 'dock-panel';
     this.panel = panel;
 
+    const header = document.createElement('div');
+    header.className = 'dock-header';
     const title = document.createElement('h2');
+    title.className = 'dock-title';
     this.panelTitle = title;
-    panel.append(title);
+    const subtitle = document.createElement('div');
+    subtitle.className = 'dock-subtitle';
+    subtitle.textContent = 'Trade · Refine · Refit · Skills · Orders';
+    header.append(title, subtitle);
+    panel.append(header);
 
     const sellSection = document.createElement('section');
     const sellTitle = document.createElement('h3');
@@ -246,6 +253,7 @@ export class Hud {
     this.sellButton = document.createElement('button');
     this.sellButton.type = 'button';
     this.sellButton.tabIndex = -1;
+    this.sellButton.className = 'btn btn-primary';
     this.sellButton.textContent = 'Sell all';
     this.sellButton.addEventListener('click', handlers.onSellAll);
     sellSection.append(sellTitle, this.sellDetail, this.sellButton);
@@ -317,7 +325,7 @@ export class Hud {
     hullSection.append(hullTitle, this.repairHullLine, repairActions);
 
     const dockActions = document.createElement('div');
-    dockActions.className = 'dock-actions';
+    dockActions.className = 'dock-actions dock-footer';
     const dockSkillTreeButton = document.createElement('button');
     dockSkillTreeButton.type = 'button';
     dockSkillTreeButton.tabIndex = -1;
@@ -742,7 +750,7 @@ export class Hud {
     if (!point.visible || !this.visible) return;
     this.stationLabel.style.transform =
       `translate(${Math.round(point.x)}px, ${Math.round(point.y)}px) ` +
-      'translate(-50%, -150%)';
+      'translate(-50%, -240%)';
   }
 
   private updateSkillTree(snapshot: SimSnapshot): void {
