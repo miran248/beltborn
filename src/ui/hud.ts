@@ -8,16 +8,22 @@ import type { SimSnapshot } from '../simulation/simulation';
 import type { ScreenPoint } from '../render/gameRenderer';
 import type { RefineFailure } from '../simulation/refining';
 import type { SkillPurchaseFailure } from '../simulation/progression';
-import type { UiNav } from '../input/inputController';
+import type { UiAction } from '../simulation/uiInput';
+import { FocusNav, type FocusableControl } from './focusNav';
+import {
+  DOCK_DEFAULT_FOCUS_ID,
+  DOCK_SKILL_TREE_FOCUS_ID,
+  dockFocusOrder,
+} from './dockFocus';
 
 export const KEYBOARD_HINT =
-  'WASD thrust · Mouse aim · LMB mine · E dock/gate · K skills · M log';
+  'WASD thrust · Mouse aim · LMB mine · E dock/gate · K skills · M log · Esc pause';
 export const GAMEPAD_HINT =
-  'LS thrust · RS aim · RT mine · A dock/gate · X skills · Y log';
+  'LS thrust · RS aim · RT mine · A dock/gate · X skills · Y log · B pause';
 export const DOCK_KEYBOARD_HINT =
-  'Arrows select · Enter confirm · K skills · E/Esc undock';
+  'Arrows select · Enter/E confirm · K skills · Esc back';
 export const DOCK_GAMEPAD_HINT =
-  'D-pad select · A confirm · X skills · B undock';
+  'D-pad select · A confirm · X skills · B back';
 export const SKILL_KEYBOARD_HINT = 'Arrows select · Enter confirm · Esc close';
 export const SKILL_GAMEPAD_HINT = 'D-pad select · A confirm · B close';
 
@@ -30,12 +36,6 @@ export interface HudHandlers {
   onCloseSkillTree: () => void;
   onRefine: (recipeId: string) => void;
   onRepair: () => void;
-}
-
-export interface DockMenuEdges {
-  up: boolean;
-  down: boolean;
-  confirm: boolean;
 }
 
 interface SkillNodeRow {
@@ -112,6 +112,7 @@ export class Hud {
   private readonly xpValue: HTMLSpanElement;
   private readonly pointsValue: HTMLSpanElement;
   private readonly sectorValue: HTMLSpanElement;
+  private readonly objectiveValue: HTMLDivElement;
   private readonly hazardWarning: HTMLDivElement;
   private readonly towNotice: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
@@ -119,9 +120,11 @@ export class Hud {
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
+  private readonly panel: HTMLDivElement;
   private readonly panelTitle: HTMLHeadingElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
+  private readonly undockButton: HTMLButtonElement;
   private readonly recipeRows: RecipeRow[] = [];
   private readonly repairHullLine: HTMLDivElement;
   private readonly repairReason: HTMLSpanElement;
@@ -134,8 +137,11 @@ export class Hud {
   private readonly respecButton: HTMLButtonElement;
   private readonly respecReason: HTMLDivElement;
   private readonly closeSkillTreeButton: HTMLButtonElement;
+  private readonly baseControls: FocusableControl[];
+  private readonly focusNav: FocusNav;
   private docked = false;
   private blockingDialogue = false;
+  private visible = true;
   private skillTreeVisible = false;
   private selectedColumn = 0;
   private selectedRow = 0;
@@ -185,6 +191,8 @@ export class Hud {
     this.pointsValue = points.value;
     const sector = makeChip('hud-chip-sector', 'Sector');
     this.sectorValue = sector.value;
+    this.objectiveValue = document.createElement('div');
+    this.objectiveValue.className = 'hud-objective';
     stats.append(
       credits.chip,
       cargo.chip,
@@ -192,6 +200,7 @@ export class Hud {
       level.chip,
       points.chip,
       sector.chip,
+      this.objectiveValue,
     );
 
     this.skillTreeButton = document.createElement('button');
@@ -223,6 +232,7 @@ export class Hud {
 
     const panel = document.createElement('div');
     panel.className = 'dock-panel';
+    this.panel = panel;
 
     const header = document.createElement('div');
     header.className = 'dock-header';
@@ -242,6 +252,7 @@ export class Hud {
     this.sellDetail.className = 'sell-detail';
     this.sellButton = document.createElement('button');
     this.sellButton.type = 'button';
+    this.sellButton.tabIndex = -1;
     this.sellButton.className = 'btn btn-primary';
     this.sellButton.textContent = 'Sell all';
     this.sellButton.addEventListener('click', handlers.onSellAll);
@@ -285,6 +296,7 @@ export class Hud {
       reason.className = 'action-reason hidden';
       const button = document.createElement('button');
       button.type = 'button';
+      button.tabIndex = -1;
       button.textContent = 'Refine';
       button.addEventListener('click', () => handlers.onRefine(recipe.id));
       actions.append(reason, button);
@@ -306,6 +318,7 @@ export class Hud {
     this.repairReason.className = 'action-reason hidden';
     this.repairButton = document.createElement('button');
     this.repairButton.type = 'button';
+    this.repairButton.tabIndex = -1;
     this.repairButton.textContent = 'Repair hull';
     this.repairButton.addEventListener('click', handlers.onRepair);
     repairActions.append(this.repairReason, this.repairButton);
@@ -315,13 +328,15 @@ export class Hud {
     dockActions.className = 'dock-actions dock-footer';
     const dockSkillTreeButton = document.createElement('button');
     dockSkillTreeButton.type = 'button';
+    dockSkillTreeButton.tabIndex = -1;
     dockSkillTreeButton.textContent = 'Skill tree';
     dockSkillTreeButton.addEventListener('click', handlers.onOpenSkillTree);
-    const undockButton = document.createElement('button');
-    undockButton.type = 'button';
-    undockButton.textContent = 'Undock';
-    undockButton.addEventListener('click', handlers.onUndock);
-    dockActions.append(dockSkillTreeButton, undockButton);
+    this.undockButton = document.createElement('button');
+    this.undockButton.type = 'button';
+    this.undockButton.tabIndex = -1;
+    this.undockButton.textContent = 'Undock';
+    this.undockButton.addEventListener('click', handlers.onUndock);
+    dockActions.append(dockSkillTreeButton, this.undockButton);
 
     panel.append(sellSection, refineSection, hullSection, dockActions);
     this.overlay.append(panel);
@@ -448,14 +463,136 @@ export class Hud {
       this.skillTreeOverlay,
     );
 
+    const controls: FocusableControl[] = [
+      {
+        id: 'sell-all',
+        element: this.sellButton,
+        isEnabled: () => !this.sellButton.disabled,
+      },
+      ...this.recipeRows.map((row) => ({
+        id: `refine-${row.recipe.id}`,
+        element: row.button,
+        isEnabled: () => !row.button.disabled,
+      })),
+      {
+        id: 'repair-hull',
+        element: this.repairButton,
+        isEnabled: () => !this.repairButton.disabled,
+      },
+      {
+        id: DOCK_SKILL_TREE_FOCUS_ID,
+        element: dockSkillTreeButton,
+        isEnabled: () => !dockSkillTreeButton.disabled,
+      },
+      {
+        id: DOCK_DEFAULT_FOCUS_ID,
+        element: this.undockButton,
+        isEnabled: () => !this.undockButton.disabled,
+      },
+    ];
+    this.baseControls = controls;
+    for (const control of controls) {
+      control.element.addEventListener('pointerenter', () => {
+        this.focusNav.focus(control.id);
+      });
+    }
+    // The order board's Accept buttons are rebuilt by StoryUi; keep pointer hover
+    // and native Tab focus in sync with the custom focus highlight via delegation.
+    panel.addEventListener('pointerover', (event) => {
+      const button = this.buttonFromTarget(event.target);
+      if (button) this.focusNav.focusByElement(button);
+    });
+    panel.addEventListener('focusin', (event) => {
+      const button = this.buttonFromTarget(event.target);
+      if (button) this.focusNav.focusByElement(button);
+    });
+    this.focusNav = new FocusNav(controls);
+
     const container = document.getElementById('hud') ?? document.body;
     container.replaceChildren(this.root);
-    window.addEventListener('keydown', this.handleWindowKeyDown);
+  }
+
+  private buttonFromTarget(target: EventTarget | null): HTMLButtonElement | null {
+    if (!(target instanceof HTMLElement)) return null;
+    const button = target.closest('button');
+    return button instanceof HTMLButtonElement ? button : null;
+  }
+
+  private collectOrderBoardControls(): FocusableControl[] {
+    const board = this.panel.querySelector('.order-board');
+    if (!board || board.classList.contains('hidden')) return [];
+    const controls: FocusableControl[] = [];
+    const buttons = this.panel.querySelectorAll<HTMLButtonElement>(
+      'button[data-order-kind]',
+    );
+    for (const button of Array.from(buttons)) {
+      const kind = button.dataset.orderKind;
+      const id = button.dataset.orderId;
+      if (!kind || !id) continue;
+      controls.push({
+        id: `order-${kind}-${id}`,
+        element: button,
+        isEnabled: () => !button.disabled,
+      });
+    }
+    return controls;
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.root.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.stationLabel.classList.add('hidden');
+    }
+  }
+
+  /** Feed a UI action to the dock overlay focus navigation. Returns true if handled. */
+  handleDockUiAction(action: UiAction): boolean {
+    if (!this.docked || this.blockingDialogue || this.skillTreeVisible) return false;
+    switch (action) {
+      case 'up':
+        this.focusNav.move(-1);
+        return true;
+      case 'down':
+        this.focusNav.move(1);
+        return true;
+      case 'confirm':
+        return this.focusNav.activate();
+      case 'back':
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  /** Feed a UI action to the open skill tree grid. Returns true if handled. */
+  handleSkillTreeAction(action: UiAction): boolean {
+    if (!this.skillTreeVisible) return false;
+    switch (action) {
+      case 'up':
+        this.moveSelection('up');
+        break;
+      case 'down':
+        this.moveSelection('down');
+        break;
+      case 'left':
+        this.moveSelection('left');
+        break;
+      case 'right':
+        this.moveSelection('right');
+        break;
+      case 'confirm':
+        this.activateSelection();
+        break;
+      default:
+        return false;
+    }
+    this.applySelection();
+    return true;
   }
 
   update(snapshot: SimSnapshot): void {
     const wasDocked = this.docked;
-    const wasBlockingDialogue = this.blockingDialogue;
     const wasSkillTreeOpen = this.skillTreeVisible;
     this.docked = snapshot.docked;
     this.blockingDialogue = snapshot.story?.blockingDialogue === true;
@@ -478,6 +615,8 @@ export class Hud {
         : `${progression.xpIntoLevel} / ${progression.xpForNextLevel} XP`;
     this.pointsValue.textContent = String(progression.skillPoints);
     this.sectorValue.textContent = snapshot.sector.name;
+    this.objectiveValue.textContent =
+      `Objective: ${snapshot.objective ?? 'no active objective'}`;
     this.stationLabel.textContent = snapshot.station.name;
     this.panelTitle.textContent = snapshot.station.name;
 
@@ -581,63 +720,34 @@ export class Hud {
     this.skillTreeOverlay.classList.toggle('hidden', !progression.skillTreeOpen);
     if (progression.skillTreeOpen) {
       this.updateSkillTree(snapshot);
-    } else if (wasSkillTreeOpen && snapshot.docked && !this.blockingDialogue) {
-      this.enabledDockButtons()[0]?.focus();
     }
 
-    this.syncDockFocus(wasDocked, wasBlockingDialogue);
-  }
-
-  /** Navigate and activate dock overlay buttons from the sampled menu edges. */
-  handleMenuEdges(edges: DockMenuEdges): void {
-    if (!this.docked || this.blockingDialogue || this.skillTreeVisible) return;
-    const buttons = this.enabledDockButtons();
-    if (buttons.length === 0) return;
-
-    if (edges.up || edges.down) {
-      const current = document.activeElement;
-      const activeIndex =
-        current instanceof HTMLButtonElement ? buttons.indexOf(current) : -1;
-      let nextIndex: number;
-      if (activeIndex < 0) {
-        nextIndex = edges.down ? 0 : buttons.length - 1;
-      } else {
-        const step = edges.down ? 1 : -1;
-        nextIndex = (activeIndex + step + buttons.length) % buttons.length;
-      }
-      buttons[nextIndex]?.focus();
+    const justDocked = this.docked && !wasDocked;
+    this.focusNav.setControls(
+      dockFocusOrder(this.baseControls, this.collectOrderBoardControls()),
+    );
+    this.focusNav.setVisible(
+      snapshot.docked &&
+        !progression.skillTreeOpen &&
+        !this.blockingDialogue &&
+        this.visible,
+    );
+    if (
+      justDocked ||
+      (wasSkillTreeOpen && !progression.skillTreeOpen && snapshot.docked)
+    ) {
+      this.focusNav.reset(DOCK_DEFAULT_FOCUS_ID);
+    } else {
+      this.focusNav.refresh();
     }
-
-    if (edges.confirm) {
-      const current = document.activeElement;
-      if (
-        current instanceof HTMLButtonElement &&
-        this.overlay.contains(current) &&
-        !current.disabled
-      ) {
-        current.click();
-      } else {
-        buttons[0]?.focus();
-      }
-    }
-  }
-
-  handleUiNav(nav: UiNav): void {
-    if (!this.skillTreeVisible) return;
-    if (!nav.up && !nav.down && !nav.left && !nav.right && !nav.confirm) {
-      return;
-    }
-    if (nav.up) this.moveSelection('up');
-    if (nav.down) this.moveSelection('down');
-    if (nav.left) this.moveSelection('left');
-    if (nav.right) this.moveSelection('right');
-    if (nav.confirm) this.activateSelection();
-    this.applySelection();
   }
 
   updateStationLabel(point: ScreenPoint): void {
-    this.stationLabel.classList.toggle('hidden', !point.visible);
-    if (!point.visible) return;
+    this.stationLabel.classList.toggle(
+      'hidden',
+      !point.visible || !this.visible,
+    );
+    if (!point.visible || !this.visible) return;
     this.stationLabel.style.transform =
       `translate(${Math.round(point.x)}px, ${Math.round(point.y)}px) ` +
       'translate(-50%, -240%)';
@@ -787,39 +897,6 @@ export class Hud {
     }
   }
 
-  private readonly handleWindowKeyDown = (event: KeyboardEvent): void => {
-    if (!this.skillTreeVisible) return;
-    switch (event.code) {
-      case 'ArrowUp':
-        event.preventDefault();
-        this.moveSelection('up');
-        break;
-      case 'ArrowDown':
-        event.preventDefault();
-        this.moveSelection('down');
-        break;
-      case 'ArrowLeft':
-        event.preventDefault();
-        this.moveSelection('left');
-        break;
-      case 'ArrowRight':
-        event.preventDefault();
-        this.moveSelection('right');
-        break;
-      case 'Enter':
-      case 'Space':
-        event.preventDefault();
-        if (!event.repeat) this.activateSelection();
-        break;
-      case 'Tab':
-        event.preventDefault();
-        break;
-      default:
-        return;
-    }
-    this.applySelection();
-  };
-
   private updateHazardWarning(snapshot: SimSnapshot): void {
     let warning = '';
     if (!snapshot.docked) {
@@ -863,48 +940,5 @@ export class Hud {
       this.towNotice.classList.add('hidden');
       this.towNoticeTimer = null;
     }, 6000);
-  }
-
-  private enabledDockButtons(): HTMLButtonElement[] {
-    return Array.from(this.overlay.querySelectorAll('button')).filter(
-      (button): button is HTMLButtonElement => !button.disabled,
-    );
-  }
-
-  private syncDockFocus(wasDocked: boolean, wasBlockingDialogue: boolean): void {
-    if (this.skillTreeVisible) return;
-    if (this.blockingDialogue && !wasBlockingDialogue) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && this.overlay.contains(active)) {
-        active.blur();
-      }
-      return;
-    }
-    if (!this.blockingDialogue && wasBlockingDialogue) {
-      if (this.docked) this.enabledDockButtons()[0]?.focus();
-      return;
-    }
-    if (this.blockingDialogue) return;
-    if (this.docked && !wasDocked) {
-      this.enabledDockButtons()[0]?.focus();
-      return;
-    }
-    if (!this.docked && wasDocked) {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && this.overlay.contains(active)) {
-        active.blur();
-      }
-      return;
-    }
-    if (this.docked) {
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLButtonElement &&
-        this.overlay.contains(active) &&
-        active.disabled
-      ) {
-        this.enabledDockButtons()[0]?.focus();
-      }
-    }
   }
 }

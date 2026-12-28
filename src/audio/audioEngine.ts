@@ -9,24 +9,23 @@ import {
   type SfxName,
   type SoundName,
 } from '../presentation/assets';
+import { clampVolume } from '../app/settingsModel';
 import {
   createAudioGate,
   canStartAudio,
-  mixGains,
-  normalizeAudioSettings,
-  parseStoredAudioSettings,
-  serializeAudioSettings,
   sfxForCues,
   unlockAudioGate,
   type AudioGateState,
-  type AudioSettings,
 } from './audioRules';
 
-type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+export interface VolumeSettings {
+  music: number;
+  sfx: number;
+}
 
 export interface AudioEngineOptions {
-  storage?: StorageLike | null;
   target?: Window | null;
+  initialVolumes?: VolumeSettings;
 }
 
 interface LoopVoice {
@@ -51,16 +50,16 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
 /**
  * Browser audio engine: Web Audio for SFX and loops, decoded MP3/OGG buffers
  * for music. Nothing is created or played before the first user input
- * (browser autoplay rules). Volumes persist under a dedicated versioned
- * localStorage key, separate from the game save.
+ * (browser autoplay rules). Music/SFX volumes follow the app shell settings
+ * (`beltborn.settings` via `setVolumes`); the engine keeps no storage of its
+ * own and starts no context until unlocked.
  */
 export class AudioEngine {
-  private readonly storage: StorageLike | null;
   private readonly target: Window | null;
   private gate: AudioGateState = createAudioGate();
-  private settings: AudioSettings;
+  private musicVolume: number;
+  private sfxVolume: number;
   private context: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
@@ -76,26 +75,13 @@ export class AudioEngine {
     private readonly config: GameConfig,
     options: AudioEngineOptions = {},
   ) {
-    const audioConfig = config.presentation.audio;
-    let storage: StorageLike | null = null;
-    if (options.storage !== undefined) {
-      storage = options.storage;
-    } else {
-      try {
-        storage = typeof window !== 'undefined' ? window.localStorage : null;
-      } catch {
-        storage = null;
-      }
-    }
-    this.storage = storage;
     this.target = options.target !== undefined ? options.target : typeof window !== 'undefined' ? window : null;
-
-    const defaults: AudioSettings = {
-      master: audioConfig.masterVolume,
-      music: audioConfig.musicVolume,
-      sfx: audioConfig.sfxVolume,
+    const initial = options.initialVolumes ?? {
+      music: config.audio.defaultMusicVolume,
+      sfx: config.audio.defaultSfxVolume,
     };
-    this.settings = this.loadSettings(defaults);
+    this.musicVolume = clampVolume(initial.music);
+    this.sfxVolume = clampVolume(initial.sfx);
 
     this.loops = {
       'mining-beam-loop': { name: 'mining-beam-loop', gain: null, source: null, desired: 0, loading: false },
@@ -110,15 +96,18 @@ export class AudioEngine {
     return canStartAudio(this.gate) && this.context !== null && this.context.state === 'running';
   }
 
-  getSettings(): AudioSettings {
-    return { ...this.settings };
+  getVolumes(): VolumeSettings {
+    return { music: this.musicVolume, sfx: this.sfxVolume };
   }
 
-  setVolume(kind: keyof AudioSettings, value: number): AudioSettings {
-    this.settings = normalizeAudioSettings({ ...this.settings, [kind]: value }, this.settings);
-    this.persistSettings();
+  /** Follows the app shell's settings model (title/pause volume sliders). */
+  setVolumes(volumes: VolumeSettings): void {
+    const music = clampVolume(volumes.music);
+    const sfx = clampVolume(volumes.sfx);
+    if (music === this.musicVolume && sfx === this.sfxVolume) return;
+    this.musicVolume = music;
+    this.sfxVolume = sfx;
     this.applyGains();
-    return this.getSettings();
   }
 
   /** Called from every user input; safe and idempotent once audio is running. */
@@ -173,8 +162,7 @@ export class AudioEngine {
   }
 
   applyFrame(frame: PresentationFrame): void {
-    const settings = this.unlocked;
-    if (settings) {
+    if (this.unlocked) {
       for (const name of sfxForCues(frame.cues)) {
         this.playSfx(name);
       }
@@ -202,30 +190,6 @@ export class AudioEngine {
     }
   }
 
-  private loadSettings(defaults: AudioSettings): AudioSettings {
-    let raw: string | null = null;
-    if (this.storage) {
-      try {
-        raw = this.storage.getItem(this.config.presentation.audio.storageKey);
-      } catch {
-        raw = null;
-      }
-    }
-    return parseStoredAudioSettings(raw, defaults);
-  }
-
-  private persistSettings(): void {
-    if (!this.storage) return;
-    try {
-      this.storage.setItem(
-        this.config.presentation.audio.storageKey,
-        serializeAudioSettings(this.settings),
-      );
-    } catch {
-      // Storage can be unavailable (private mode); settings still apply for the session.
-    }
-  }
-
   private installFirstInputUnlock(): void {
     if (!this.target) return;
     const onFirstInput = (): void => {
@@ -247,22 +211,18 @@ export class AudioEngine {
   }
 
   private buildGraph(context: AudioContext): void {
-    this.masterGain = context.createGain();
     this.musicBus = context.createGain();
     this.sfxBus = context.createGain();
-    this.musicBus.connect(this.masterGain);
-    this.sfxBus.connect(this.masterGain);
-    this.masterGain.connect(context.destination);
+    this.musicBus.connect(context.destination);
+    this.sfxBus.connect(context.destination);
     this.applyGains();
   }
 
   private applyGains(): void {
     if (!this.context) return;
-    const gains = mixGains(this.settings);
     const now = this.context.currentTime;
-    this.masterGain?.gain.setTargetAtTime(gains.master, now, 0.03);
-    this.musicBus?.gain.setTargetAtTime(this.settings.music, now, 0.03);
-    this.sfxBus?.gain.setTargetAtTime(this.settings.sfx, now, 0.03);
+    this.musicBus?.gain.setTargetAtTime(this.musicVolume, now, 0.03);
+    this.sfxBus?.gain.setTargetAtTime(this.sfxVolume, now, 0.03);
   }
 
   private preloadSounds(): void {

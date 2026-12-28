@@ -9,15 +9,9 @@ import {
   type PresentationCue,
 } from '../src/presentation/cues';
 import {
-  DEFAULT_AUDIO_SETTINGS,
   canStartAudio,
-  clampVolume,
   createAudioGate,
-  mixGains,
   musicTrackForChapter,
-  normalizeAudioSettings,
-  parseStoredAudioSettings,
-  serializeAudioSettings,
   sfxForCue,
   sfxForCues,
   unlockAudioGate,
@@ -68,58 +62,7 @@ function transmission(text: string, speaker = 'nine'): StoryMessageSnapshot {
   };
 }
 
-describe('audio settings rules', () => {
-  it('clamps volumes into 0..1 and falls back on non-finite values', () => {
-    expect(clampVolume(-2, 0.5)).toBe(0);
-    expect(clampVolume(4, 0.5)).toBe(1);
-    expect(clampVolume(0.3, 0.5)).toBe(0.3);
-    expect(clampVolume(Number.NaN, 0.5)).toBe(0.5);
-    expect(clampVolume('loud', 0.5)).toBe(0.5);
-  });
-
-  it('normalizes partial settings against defaults', () => {
-    const normalized = normalizeAudioSettings({ master: 0.2 }, DEFAULT_AUDIO_SETTINGS);
-    expect(normalized).toEqual({
-      master: 0.2,
-      music: DEFAULT_AUDIO_SETTINGS.music,
-      sfx: DEFAULT_AUDIO_SETTINGS.sfx,
-    });
-    expect(normalizeAudioSettings(null)).toEqual(
-      normalizeAudioSettings(DEFAULT_AUDIO_SETTINGS),
-    );
-  });
-
-  it('serializes and parses settings with schema versioning', () => {
-    const settings = { master: 0.42, music: 0.33, sfx: 0.9 };
-    const raw = serializeAudioSettings(settings);
-    expect(JSON.parse(raw).version).toBe(1);
-    expect(parseStoredAudioSettings(raw)).toEqual(settings);
-  });
-
-  it('discards corrupt or incompatible stored settings and returns defaults', () => {
-    expect(parseStoredAudioSettings(null)).toEqual(
-      normalizeAudioSettings(DEFAULT_AUDIO_SETTINGS),
-    );
-    expect(parseStoredAudioSettings('{oops')).toEqual(
-      normalizeAudioSettings(DEFAULT_AUDIO_SETTINGS),
-    );
-    expect(parseStoredAudioSettings('{"version":99,"master":0.1,"music":0.1,"sfx":0.1}')).toEqual(
-      normalizeAudioSettings(DEFAULT_AUDIO_SETTINGS),
-    );
-    expect(parseStoredAudioSettings('{"version":1,"master":9}')).toEqual({
-      master: 1,
-      music: DEFAULT_AUDIO_SETTINGS.music,
-      sfx: DEFAULT_AUDIO_SETTINGS.sfx,
-    });
-  });
-
-  it('mixes master with music and sfx buses', () => {
-    const gains = mixGains({ master: 0.5, music: 0.4, sfx: 0.8 });
-    expect(gains.master).toBeCloseTo(0.5, 9);
-    expect(gains.music).toBeCloseTo(0.2, 9);
-    expect(gains.sfx).toBeCloseTo(0.4, 9);
-  });
-
+describe('audio rules', () => {
   it('gates audio until the first user input unlocks it', () => {
     const gate = createAudioGate();
     expect(canStartAudio(gate)).toBe(false);

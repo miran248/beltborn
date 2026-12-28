@@ -221,14 +221,15 @@ describe('presentation config', () => {
     }
     expect(look.toonSteps).toBeGreaterThanOrEqual(2);
 
-    expect(audio.masterVolume).toBeGreaterThan(0);
-    expect(audio.masterVolume).toBeLessThanOrEqual(1);
-    expect(audio.musicVolume).toBeGreaterThan(0);
-    expect(audio.musicVolume).toBeLessThanOrEqual(1);
-    expect(audio.sfxVolume).toBeGreaterThan(0);
-    expect(audio.sfxVolume).toBeLessThanOrEqual(1);
+    expect(config.audio.defaultMusicVolume).toBeGreaterThan(0);
+    expect(config.audio.defaultMusicVolume).toBeLessThanOrEqual(1);
+    expect(config.audio.defaultSfxVolume).toBeGreaterThan(0);
+    expect(config.audio.defaultSfxVolume).toBeLessThanOrEqual(1);
+    expect(audio.musicFadeSeconds).toBeGreaterThan(0);
+    expect(audio.loopFadeSeconds).toBeGreaterThan(0);
+    expect(audio.beamLoopGain).toBeGreaterThan(0);
+    expect(audio.thrustLoopGain).toBeGreaterThan(0);
     expect(audio.thrustFullSpeedRatio).toBeGreaterThan(audio.thrustMinSpeedRatio);
-    expect(audio.storageKey).toMatch(/^beltborn\.audio\.v\d+$/);
   });
 
   it('parses the committed hero assets as Z-up glTF with flat materials', () => {

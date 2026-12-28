@@ -108,21 +108,10 @@ class FakeAudioContext {
   }
 }
 
-class FakeStorage {
-  data = new Map<string, string>();
-  getItem(key: string): string | null {
-    return this.data.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    this.data.set(key, value);
-  }
-}
-
-function fakeWindow(storage: FakeStorage): Window {
+function fakeWindow(): Window {
   const listeners = new Map<string, Set<EventListener>>();
   return {
     AudioContext: FakeAudioContext,
-    localStorage: storage,
     innerWidth: 1440,
     innerHeight: 900,
     addEventListener(type: string, listener: EventListener) {
@@ -175,8 +164,7 @@ afterEach(() => {
 
 describe('AudioEngine autoplay gate and music', () => {
   it('creates no audio context and plays no sound before the first user input', () => {
-    const storage = new FakeStorage();
-    vi.stubGlobal('window', fakeWindow(storage));
+    vi.stubGlobal('window', fakeWindow());
     vi.stubGlobal('fetch', vi.fn());
     const engine = new AudioEngine(createDefaultConfig());
     engine.setMusic('chapter-1');
@@ -188,8 +176,7 @@ describe('AudioEngine autoplay gate and music', () => {
   });
 
   it('unlocks on the first input, starts the desired track once and never restarts it on repeat input', async () => {
-    const storage = new FakeStorage();
-    vi.stubGlobal('window', fakeWindow(storage));
+    vi.stubGlobal('window', fakeWindow());
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string) => ({
@@ -231,9 +218,8 @@ describe('AudioEngine autoplay gate and music', () => {
   });
 
   it('reports unlocked only once the context is actually running', async () => {
-    const storage = new FakeStorage();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.stubGlobal('window', fakeWindow(storage));
+    vi.stubGlobal('window', fakeWindow());
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     const engine = new AudioEngine(createDefaultConfig());
     await engine.unlock();
@@ -244,8 +230,7 @@ describe('AudioEngine autoplay gate and music', () => {
   });
 
   it('maps frame cues to SFX and sets continuous loop gains from config', async () => {
-    const storage = new FakeStorage();
-    vi.stubGlobal('window', fakeWindow(storage));
+    vi.stubGlobal('window', fakeWindow());
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string) => ({
@@ -282,25 +267,45 @@ describe('AudioEngine autoplay gate and music', () => {
   });
 });
 
-describe('AudioEngine volume persistence', () => {
-  it('persists clamped volumes under its own versioned key, separate from any game save', () => {
-    const storage = new FakeStorage();
-    vi.stubGlobal('window', fakeWindow(storage));
-    const engine = new AudioEngine(createDefaultConfig());
-    const updated = engine.setVolume('music', 0.4);
-    expect(updated.music).toBeCloseTo(0.4, 6);
-    engine.setVolume('master', 5);
-    expect(engine.getSettings().master).toBe(1);
-    const raw = storage.getItem('beltborn.audio.v1');
-    expect(raw).not.toBeNull();
-    expect(JSON.parse(raw ?? '{}')).toEqual({
-      version: 1,
-      master: 1,
-      music: 0.4,
-      sfx: 0.8,
+describe('AudioEngine volumes follow the app settings model', () => {
+  it('seeds from initial volumes, clamps updates and applies bus gains', async () => {
+    vi.stubGlobal('window', fakeWindow());
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => ({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => {
+          const buffer = new ArrayBuffer(8);
+          (buffer as ArrayBuffer & { url?: string }).url = String(input);
+          return buffer;
+        },
+      })),
+    );
+    const engine = new AudioEngine(createDefaultConfig(), {
+      initialVolumes: { music: 0.4, sfx: 0.9 },
     });
+    expect(engine.getVolumes()).toEqual({ music: 0.4, sfx: 0.9 });
+    await engine.unlock();
+    await settle();
+    engine.setVolumes({ music: 2, sfx: -1 });
+    expect(engine.getVolumes()).toEqual({ music: 1, sfx: 0 });
+    const targetValues = FakeAudioContext.gains.flatMap((gain) =>
+      gain.gain.targets.map((target) => target.value),
+    );
+    expect(targetValues).toContain(0.4);
+    expect(targetValues).toContain(0.9);
+    expect(targetValues).toContain(1);
+    expect(targetValues).toContain(0);
+  });
 
-    const restored = new AudioEngine(createDefaultConfig(), { storage });
-    expect(restored.getSettings()).toEqual({ master: 1, music: 0.4, sfx: 0.8 });
+  it('defaults to the config audio volumes', () => {
+    vi.stubGlobal('window', fakeWindow());
+    const config = createDefaultConfig();
+    const engine = new AudioEngine(config);
+    expect(engine.getVolumes()).toEqual({
+      music: config.audio.defaultMusicVolume,
+      sfx: config.audio.defaultSfxVolume,
+    });
   });
 });
