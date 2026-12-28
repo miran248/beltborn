@@ -17,11 +17,20 @@ const hud = new Hud(config, {
   onSellAll: () => {
     sim.sellAll();
   },
-  onBuyUpgrade: (id) => {
-    sim.buyUpgrade(id);
-  },
   onUndock: () => {
     sim.undock();
+  },
+  onBuySkillNode: (id) => {
+    sim.buySkillNode(id);
+  },
+  onRespec: () => {
+    sim.respecSkillTree();
+  },
+  onOpenSkillTree: () => {
+    sim.openSkillTree();
+  },
+  onCloseSkillTree: () => {
+    sim.closeSkillTree();
   },
 });
 const input = new InputController(config, canvas);
@@ -36,12 +45,18 @@ function frame(now: number): void {
   lastTime = now;
 
   const sampled = input.sample(sim.getSnapshot().ship, screenToWorld);
+  const uiNav = input.consumeUiNav();
   accumulator += elapsed;
 
   let stepped = false;
   while (accumulator >= config.fixedTimestep) {
     const tickInput = stepped
-      ? { ...sampled, interactPressed: false, cancelPressed: false }
+      ? {
+          ...sampled,
+          interactPressed: false,
+          cancelPressed: false,
+          skillTreePressed: false,
+        }
       : sampled;
     sim.tick(tickInput, config.fixedTimestep);
     accumulator -= config.fixedTimestep;
@@ -54,6 +69,7 @@ function frame(now: number): void {
   const snapshot = sim.getSnapshot();
   renderer.render(snapshot);
   hud.update(snapshot);
+  hud.handleUiNav(uiNav);
   hud.updateStationLabel(
     renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
   );

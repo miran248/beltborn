@@ -29,7 +29,7 @@ function mineUntil(sim: Simulation, predicate: () => boolean, maxTicks = 900): v
   }
 }
 
-describe('economy and upgrades', () => {
+describe('economy', () => {
   it('sells cargo for 5 credits per unit while docked and rejects empty or undocked sales', () => {
     const undocked = new Simulation(economyConfig());
     expect(undocked.sellAll()).toEqual({ ok: false, reason: 'not-docked' });
@@ -50,65 +50,5 @@ describe('economy and upgrades', () => {
     expect(sim.sellAll()).toEqual({ ok: false, reason: 'empty-cargo' });
     snapshot = sim.getSnapshot();
     expect(snapshot.credits).toBe(50);
-  });
-
-  it('applies the two one-time upgrades (cargo 20→40, mining rate ×2) and rejects repeat purchases', () => {
-    const sim = new Simulation(economyConfig());
-    mineUntil(sim, () => sim.getSnapshot().cargo.used >= 20);
-    let snapshot = sim.getSnapshot();
-    expect(snapshot.cargo.used).toBe(20);
-    expect(snapshot.asteroids[2]?.integrity).toBe(10);
-
-    sim.tick(input({ interactPressed: true }), DT);
-    expect(sim.sellAll()).toEqual({ ok: true, units: 20, creditsEarned: 100 });
-
-    expect(sim.buyUpgrade('expanded-hold')).toEqual({ ok: true });
-    snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(40);
-    expect(snapshot.cargo.capacity).toBe(40);
-    expect(snapshot.ownedUpgrades['expanded-hold']).toBe(true);
-
-    expect(sim.buyUpgrade('expanded-hold')).toEqual({ ok: false, reason: 'already-owned' });
-    snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(40);
-    expect(snapshot.cargo.capacity).toBe(40);
-
-    expect(sim.buyUpgrade('improved-mining-laser')).toEqual({ ok: true });
-    snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(0);
-    expect(snapshot.miningRate).toBe(8);
-    expect(snapshot.ownedUpgrades['improved-mining-laser']).toBe(true);
-
-    expect(sim.buyUpgrade('improved-mining-laser')).toEqual({ ok: false, reason: 'already-owned' });
-    expect(sim.buyUpgrade('missing-upgrade')).toEqual({ ok: false, reason: 'unknown-upgrade' });
-
-    sim.tick(input({ interactPressed: true }), DT);
-    expect(sim.getSnapshot().docked).toBe(false);
-    mineUntil(sim, () => sim.getSnapshot().cargo.used >= 4, 60);
-    snapshot = sim.getSnapshot();
-    expect(snapshot.cargo.used).toBe(4);
-    expect(snapshot.asteroids[2]?.integrity).toBe(6);
-  });
-
-  it('rejects upgrades when credits are insufficient or the ship is not docked', () => {
-    const undocked = new Simulation(economyConfig());
-    expect(undocked.buyUpgrade('expanded-hold')).toEqual({ ok: false, reason: 'not-docked' });
-
-    const sim = new Simulation(economyConfig());
-    mineUntil(sim, () => sim.getSnapshot().cargo.used >= 10);
-    sim.tick(input({ interactPressed: true }), DT);
-    expect(sim.sellAll()).toEqual({ ok: true, units: 10, creditsEarned: 50 });
-
-    expect(sim.buyUpgrade('expanded-hold')).toEqual({ ok: false, reason: 'insufficient-credits' });
-    let snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(50);
-    expect(snapshot.cargo.capacity).toBe(20);
-    expect(snapshot.ownedUpgrades['expanded-hold']).toBeUndefined();
-
-    expect(sim.buyUpgrade('improved-mining-laser')).toEqual({ ok: true });
-    snapshot = sim.getSnapshot();
-    expect(snapshot.credits).toBe(10);
-    expect(snapshot.miningRate).toBe(8);
-    expect(sim.buyUpgrade('expanded-hold')).toEqual({ ok: false, reason: 'insufficient-credits' });
   });
 });

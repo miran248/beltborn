@@ -1,4 +1,20 @@
-import type { DeviceKind, GameConfig, Vec2 } from './types';
+import type {
+  DeviceKind,
+  GameConfig,
+  SkillStats,
+  Vec2,
+} from './types';
+import {
+  canBuySkillNode,
+  deriveSkillStats,
+  findSkillNode,
+  levelFromXp,
+  respecCost,
+  spentSkillPoints,
+  totalSkillPoints,
+  unspentSkillPoints,
+  type SkillPurchaseResult,
+} from './progression';
 
 export interface TickInput {
   thrust: Vec2;
@@ -7,6 +23,7 @@ export interface TickInput {
   mine: boolean;
   interactPressed: boolean;
   cancelPressed: boolean;
+  skillTreePressed: boolean;
   activeDevice: DeviceKind;
 }
 
@@ -56,6 +73,19 @@ export interface StationSnapshot {
   dockRadius: number;
 }
 
+export interface ProgressionSnapshot {
+  xp: number;
+  level: number;
+  xpIntoLevel: number;
+  xpForNextLevel: number | null;
+  skillPoints: number;
+  totalSkillPoints: number;
+  spentSkillPoints: number;
+  nodeRanks: Readonly<Record<string, number>>;
+  respecCost: number;
+  skillTreeOpen: boolean;
+}
+
 export interface SimSnapshot {
   time: number;
   ship: ShipSnapshot;
@@ -63,8 +93,9 @@ export interface SimSnapshot {
   station: StationSnapshot;
   cargo: CargoSnapshot;
   credits: number;
-  ownedUpgrades: Readonly<Record<string, boolean>>;
   miningRate: number;
+  skillStats: SkillStats;
+  progression: ProgressionSnapshot;
   docked: boolean;
   canDock: boolean;
   beam: BeamSnapshot;
@@ -72,13 +103,18 @@ export interface SimSnapshot {
   activeDevice: DeviceKind;
 }
 
-export type PurchaseFailure =
+export type XpAwardResult =
+  | { ok: true; xpGained: number; levelsGained: number; level: number }
+  | { ok: false; reason: 'invalid-amount' };
+
+export type RespecFailure =
   | 'not-docked'
-  | 'unknown-upgrade'
-  | 'already-owned'
+  | 'nothing-to-respec'
   | 'insufficient-credits';
 
-export type PurchaseResult = { ok: true } | { ok: false; reason: PurchaseFailure };
+export type RespecResult =
+  | { ok: true; refundedPoints: number; creditsSpent: number }
+  | { ok: false; reason: RespecFailure };
 
 export type SellResult =
   | { ok: true; units: number; creditsEarned: number }
@@ -96,10 +132,11 @@ export class Simulation {
   private ship: ShipSnapshot;
   private asteroids: MutableAsteroid[];
   private cargo: Record<string, number> = {};
-  private cargoCapacity: number;
   private credits: number;
-  private ownedUpgrades: Record<string, boolean> = {};
-  private miningRate: number;
+  private xp = 0;
+  private nodeRanks: Record<string, number> = {};
+  private skillStats: SkillStats;
+  private skillTreeOpen = false;
   private docked = false;
   private beam: BeamSnapshot = {
     active: false,
@@ -116,9 +153,8 @@ export class Simulation {
 
   constructor(config: GameConfig) {
     this.config = config;
-    this.cargoCapacity = config.cargo.capacity;
     this.credits = config.economy.startingCredits;
-    this.miningRate = config.mining.baseRate;
+    this.skillStats = deriveSkillStats(config, this.nodeRanks);
     this.ship = {
       x: config.ship.spawn.x,
       y: config.ship.spawn.y,
@@ -147,6 +183,17 @@ export class Simulation {
 
   tick(input: TickInput, dt: number): void {
     this.activeDevice = input.activeDevice;
+
+    if (input.skillTreePressed) {
+      this.toggleSkillTree();
+      return;
+    }
+    if (this.skillTreeOpen) {
+      if (input.cancelPressed) {
+        this.closeSkillTree();
+      }
+      return;
+    }
 
     if (this.docked) {
       this.ship.vx = 0;
@@ -184,10 +231,13 @@ export class Simulation {
       return { ok: false, reason: 'empty-cargo' };
     }
     let creditsEarned = 0;
+    const priceMultiplier = this.skillStats.sellPriceMultiplier;
     for (const oreType of this.config.oreTypes) {
       const count = this.cargo[oreType.id] ?? 0;
       if (count > 0) {
-        creditsEarned += count * oreType.pricePerUnit;
+        creditsEarned += Math.round(
+          count * oreType.pricePerUnit * priceMultiplier,
+        );
         this.cargo[oreType.id] = 0;
       }
     }
@@ -195,31 +245,98 @@ export class Simulation {
     return { ok: true, units, creditsEarned };
   }
 
-  buyUpgrade(id: string): PurchaseResult {
+  awardXp(amount: number): XpAwardResult {
+    if (!Number.isFinite(amount) || amount < 1) {
+      return { ok: false, reason: 'invalid-amount' };
+    }
+    const xpGained = Math.floor(amount);
+    const levelBefore = levelFromXp(this.config, this.xp).level;
+    this.xp += xpGained;
+    const levelAfter = levelFromXp(this.config, this.xp).level;
+    return {
+      ok: true,
+      xpGained,
+      levelsGained: levelAfter - levelBefore,
+      level: levelAfter,
+    };
+  }
+
+  awardCraftXp(items = 1): XpAwardResult {
+    if (!Number.isFinite(items) || items < 1) {
+      return { ok: false, reason: 'invalid-amount' };
+    }
+    return this.awardXp(
+      Math.floor(items) * this.config.progression.xp.craftingPerItem,
+    );
+  }
+
+  awardMissionXp(
+    amount = this.config.progression.xp.missionComplete,
+  ): XpAwardResult {
+    return this.awardXp(amount);
+  }
+
+  buySkillNode(nodeId: string): SkillPurchaseResult {
+    const level = levelFromXp(this.config, this.xp).level;
+    const result = canBuySkillNode(
+      this.config,
+      {
+        level,
+        skillPoints: unspentSkillPoints(this.config, level, this.nodeRanks),
+        nodeRanks: this.nodeRanks,
+      },
+      nodeId,
+    );
+    if (!result.ok) {
+      return result;
+    }
+    const node = findSkillNode(this.config, nodeId);
+    if (!node) {
+      return { ok: false, reason: 'unknown-node' };
+    }
+    this.nodeRanks[node.id] = (this.nodeRanks[node.id] ?? 0) + 1;
+    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    return { ok: true };
+  }
+
+  respecSkillTree(): RespecResult {
     if (!this.docked) {
       return { ok: false, reason: 'not-docked' };
     }
-    const upgrade = this.config.upgrades.find((candidate) => candidate.id === id);
-    if (!upgrade) {
-      return { ok: false, reason: 'unknown-upgrade' };
+    const spent = spentSkillPoints(this.config, this.nodeRanks);
+    if (spent <= 0) {
+      return { ok: false, reason: 'nothing-to-respec' };
     }
-    if (this.ownedUpgrades[id] === true) {
-      return { ok: false, reason: 'already-owned' };
-    }
-    if (this.credits < upgrade.cost) {
+    const cost = respecCost(this.config, this.nodeRanks);
+    if (this.credits < cost) {
       return { ok: false, reason: 'insufficient-credits' };
     }
-    this.credits -= upgrade.cost;
-    this.ownedUpgrades[id] = true;
-    switch (upgrade.effect.stat) {
-      case 'cargoCapacity':
-        this.cargoCapacity += upgrade.effect.add ?? 0;
-        break;
-      case 'miningRate':
-        this.miningRate *= upgrade.effect.multiplier ?? 1;
-        break;
+    this.credits -= cost;
+    this.nodeRanks = {};
+    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    return { ok: true, refundedPoints: spent, creditsSpent: cost };
+  }
+
+  openSkillTree(): void {
+    if (this.skillTreeOpen) return;
+    this.skillTreeOpen = true;
+    this.clearBeam();
+    this.resetMiningProgress();
+  }
+
+  closeSkillTree(): void {
+    if (!this.skillTreeOpen) return;
+    this.skillTreeOpen = false;
+    this.clearBeam();
+    this.resetMiningProgress();
+  }
+
+  toggleSkillTree(): void {
+    if (this.skillTreeOpen) {
+      this.closeSkillTree();
+    } else {
+      this.openSkillTree();
     }
-    return { ok: true };
   }
 
   undock(): void {
@@ -232,6 +349,9 @@ export class Simulation {
   }
 
   getSnapshot(): SimSnapshot {
+    const levelInfo = levelFromXp(this.config, this.xp);
+    const totalPoints = totalSkillPoints(this.config, levelInfo.level);
+    const spent = spentSkillPoints(this.config, this.nodeRanks);
     return {
       time: this.time,
       ship: { ...this.ship },
@@ -246,12 +366,28 @@ export class Simulation {
       },
       cargo: {
         used: this.cargoUsed(),
-        capacity: this.cargoCapacity,
+        capacity: this.skillStats.cargoCapacity,
         units: { ...this.cargo },
       },
       credits: this.credits,
-      ownedUpgrades: { ...this.ownedUpgrades },
-      miningRate: this.miningRate,
+      miningRate: this.skillStats.miningRate,
+      skillStats: { ...this.skillStats },
+      progression: {
+        xp: this.xp,
+        level: levelInfo.level,
+        xpIntoLevel: levelInfo.xpIntoLevel,
+        xpForNextLevel: levelInfo.xpForNextLevel,
+        skillPoints: unspentSkillPoints(
+          this.config,
+          levelInfo.level,
+          this.nodeRanks,
+        ),
+        totalSkillPoints: totalPoints,
+        spentSkillPoints: spent,
+        nodeRanks: { ...this.nodeRanks },
+        respecCost: respecCost(this.config, this.nodeRanks),
+        skillTreeOpen: this.skillTreeOpen,
+      },
       docked: this.docked,
       canDock: this.isInDockRange(),
       beam: { ...this.beam },
@@ -305,16 +441,17 @@ export class Simulation {
       tx /= thrustLength;
       ty /= thrustLength;
     }
-    this.ship.vx += tx * this.config.ship.thrustAcceleration * dt;
-    this.ship.vy += ty * this.config.ship.thrustAcceleration * dt;
+    this.ship.vx += tx * this.skillStats.thrustAcceleration * dt;
+    this.ship.vy += ty * this.skillStats.thrustAcceleration * dt;
 
     const damping = Math.max(0, 1 - this.config.ship.drag * dt);
     this.ship.vx *= damping;
     this.ship.vy *= damping;
 
+    const maxSpeed = this.skillStats.maxSpeed;
     const speed = Math.hypot(this.ship.vx, this.ship.vy);
-    if (speed > this.config.ship.maxSpeed) {
-      const scale = this.config.ship.maxSpeed / speed;
+    if (speed > maxSpeed) {
+      const scale = maxSpeed / speed;
       this.ship.vx *= scale;
       this.ship.vy *= scale;
     }
@@ -417,6 +554,7 @@ export class Simulation {
     const startX = this.ship.x + facingX * this.ship.radius;
     const startY = this.ship.y + facingY * this.ship.radius;
     const target = this.findMiningTarget();
+    const miningRange = this.skillStats.miningRange;
 
     this.beam.active = true;
     this.beam.startX = startX;
@@ -424,8 +562,8 @@ export class Simulation {
 
     if (!target) {
       this.beam.targetId = null;
-      this.beam.endX = this.ship.x + facingX * this.config.mining.range;
-      this.beam.endY = this.ship.y + facingY * this.config.mining.range;
+      this.beam.endX = this.ship.x + facingX * miningRange;
+      this.beam.endY = this.ship.y + facingY * miningRange;
       this.resetMiningProgress();
       return;
     }
@@ -448,13 +586,13 @@ export class Simulation {
       this.miningProgress = 0;
     }
 
-    const space = this.cargoCapacity - this.cargoUsed();
+    const space = this.skillStats.cargoCapacity - this.cargoUsed();
     if (space <= 0 || target.integrity <= 0) {
       this.miningProgress = 0;
       return;
     }
 
-    this.miningProgress += this.miningRate * dt;
+    this.miningProgress += this.skillStats.miningRate * dt;
     const extract = Math.min(
       Math.floor(this.miningProgress + 1e-9),
       target.integrity,
@@ -466,6 +604,10 @@ export class Simulation {
     target.integrity -= extract;
     this.cargo[target.oreTypeId] = (this.cargo[target.oreTypeId] ?? 0) + extract;
     target.flashTimer = this.config.mining.flashDuration;
+    const miningXp = this.config.progression.xp.miningPerOre;
+    if (miningXp > 0) {
+      this.awardXp(extract * miningXp);
+    }
 
     if (target.integrity <= 0) {
       target.integrity = 0;
@@ -477,7 +619,8 @@ export class Simulation {
   }
 
   private findMiningTarget(): MutableAsteroid | null {
-    const halfArc = (this.config.mining.arcDegrees * Math.PI) / 360;
+    const halfArc = (this.skillStats.miningArcDegrees * Math.PI) / 360;
+    const miningRange = this.skillStats.miningRange;
     let best: MutableAsteroid | null = null;
     let bestDistance = Infinity;
 
@@ -487,7 +630,7 @@ export class Simulation {
       const dy = asteroid.y - this.ship.y;
       const distance = Math.hypot(dx, dy);
       const surfaceDistance = distance - asteroid.radius;
-      if (surfaceDistance > this.config.mining.range) continue;
+      if (surfaceDistance > miningRange) continue;
 
       if (distance > 1e-6) {
         const angle = Math.atan2(dy, dx);

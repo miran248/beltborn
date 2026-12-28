@@ -9,6 +9,7 @@ export function input(overrides: Partial<TickInput> = {}): TickInput {
     mine: false,
     interactPressed: false,
     cancelPressed: false,
+    skillTreePressed: false,
     activeDevice: 'keyboard',
     ...overrides,
   };

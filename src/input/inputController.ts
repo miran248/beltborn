@@ -18,6 +18,14 @@ export interface ShipPose {
   angle: number;
 }
 
+export interface UiNav {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  confirm: boolean;
+}
+
 export class InputController {
   private readonly thresholds: DeviceThresholds;
   private readonly keys = new Set<string>();
@@ -28,6 +36,14 @@ export class InputController {
   private mouseMoveAccumulator = 0;
   private pendingInteract = false;
   private pendingCancel = false;
+  private pendingSkillTree = false;
+  private pendingUiNav: UiNav = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    confirm: false,
+  };
   private activeDevice: DeviceKind = 'keyboard';
   private previousButtons: boolean[] = [];
   private readonly cleanup: Array<() => void> = [];
@@ -58,10 +74,22 @@ export class InputController {
     this.cleanup.length = 0;
   }
 
-  /** One-shot dock/cancel presses are consumed by the first sim step of a frame. */
+  /** One-shot dock/cancel/skill-tree presses are consumed by the first sim step of a frame. */
   actionsConsumed(): void {
     this.pendingInteract = false;
     this.pendingCancel = false;
+    this.pendingSkillTree = false;
+  }
+
+  /** One-shot gamepad UI navigation edges, drained once per frame by the HUD. */
+  consumeUiNav(): UiNav {
+    const nav = { ...this.pendingUiNav };
+    this.pendingUiNav.up = false;
+    this.pendingUiNav.down = false;
+    this.pendingUiNav.left = false;
+    this.pendingUiNav.right = false;
+    this.pendingUiNav.confirm = false;
+    return nav;
   }
 
   sample(ship: ShipPose, screenToWorld: ScreenToWorld): TickInput {
@@ -118,6 +146,7 @@ export class InputController {
       mine,
       interactPressed: this.pendingInteract,
       cancelPressed: this.pendingCancel,
+      skillTreePressed: this.pendingSkillTree,
       activeDevice: this.activeDevice,
     };
   }
@@ -138,6 +167,7 @@ export class InputController {
     if (!keyEvent.repeat) {
       if (keyEvent.code === 'KeyE') this.pendingInteract = true;
       if (keyEvent.code === 'Escape') this.pendingCancel = true;
+      if (keyEvent.code === 'KeyK') this.pendingSkillTree = true;
     }
   };
 
@@ -200,6 +230,13 @@ export class InputController {
     this.keys.clear();
     this.mouseDown = false;
     this.previousButtons = [];
+    this.pendingUiNav = {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      confirm: false,
+    };
   };
 
   private readonly handleContextMenu = (event: Event): void => {
@@ -224,8 +261,16 @@ export class InputController {
         this.switchDevice({ kind: 'gamepadButton' });
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
-          if (index === 0) this.pendingInteract = true;
+          if (index === 0) {
+            this.pendingInteract = true;
+            this.pendingUiNav.confirm = true;
+          }
           if (index === 1) this.pendingCancel = true;
+          if (index === 3) this.pendingSkillTree = true;
+          if (index === 12) this.pendingUiNav.up = true;
+          if (index === 13) this.pendingUiNav.down = true;
+          if (index === 14) this.pendingUiNav.left = true;
+          if (index === 15) this.pendingUiNav.right = true;
         }
       }
     }
