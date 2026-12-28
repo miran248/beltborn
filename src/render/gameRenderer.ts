@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameConfig } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
+import { fitSectorToWindow } from './cameraFit';
 
 export interface ScreenPoint {
   x: number;
@@ -210,12 +211,12 @@ export class GameRenderer {
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.renderer.setSize(width, height);
-    const padding = this.config.view.padding;
-    const worldWidth = this.config.sector.width + padding * 2;
-    const worldHeight = this.config.sector.height + padding * 2;
-    const scale = Math.min(width / worldWidth, height / worldHeight);
-    const viewWidth = width / scale;
-    const viewHeight = height / scale;
+    const { viewWidth, viewHeight } = fitSectorToWindow(
+      this.config.sector,
+      this.config.view.padding,
+      width,
+      height,
+    );
     this.camera.left = -viewWidth / 2;
     this.camera.right = viewWidth / 2;
     this.camera.top = viewHeight / 2;

@@ -1,6 +1,10 @@
 import type { DeviceKind, GameConfig, Vec2 } from '../simulation/types';
 import {
+  applyDeadzone,
+  noseReticlePoint,
+  normalizeThrust,
   resolveActiveDevice,
+  thrustToWorld,
   type DeviceThresholds,
   type InputActivity,
 } from '../simulation/inputMode';
@@ -76,7 +80,7 @@ export class InputController {
     if (this.activeDevice === 'keyboard') {
       const x = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
       const y = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-      localThrust = this.normalizeThrust(x, y);
+      localThrust = normalizeThrust(x, y);
       const world = screenToWorld(this.mouseClientX, this.mouseClientY);
       const dx = world.x - ship.x;
       const dy = world.y - ship.y;
@@ -86,8 +90,9 @@ export class InputController {
       }
       mine = this.mouseDown;
     } else if (pad) {
-      localThrust = this.applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0));
-      const right = this.applyDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0));
+      const deadzone = this.thresholds.gamepadDeadzone;
+      localThrust = applyDeadzone(pad.axes[0] ?? 0, -(pad.axes[1] ?? 0), deadzone);
+      const right = applyDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), deadzone);
       const rightLength = Math.hypot(right.x, right.y);
       if (rightLength > 1e-6) {
         aimDirection = { x: right.x / rightLength, y: right.y / rightLength };
@@ -99,18 +104,12 @@ export class InputController {
     const facing = aimDirection
       ? Math.atan2(aimDirection.y, aimDirection.x)
       : ship.angle;
-    const cos = Math.cos(facing);
-    const sin = Math.sin(facing);
-    // Rotate the local stick into world space: forward = (cos, sin), right = (sin, -cos).
-    const thrust: Vec2 = {
-      x: cos * localThrust.y + sin * localThrust.x,
-      y: sin * localThrust.y - cos * localThrust.x,
-    };
-    const reticle = this.config.mining.aimReticleDistance;
-    const aimPoint: Vec2 = {
-      x: ship.x + cos * reticle,
-      y: ship.y + sin * reticle,
-    };
+    const thrust = thrustToWorld(localThrust, facing);
+    const aimPoint = noseReticlePoint(
+      ship,
+      facing,
+      this.config.mining.aimReticleDistance,
+    );
 
     return {
       thrust,
@@ -252,24 +251,4 @@ export class InputController {
     return null;
   }
 
-  private applyDeadzone(ax: number, ay: number): Vec2 {
-    const magnitude = Math.hypot(ax, ay);
-    if (magnitude <= this.thresholds.gamepadDeadzone) {
-      return { x: 0, y: 0 };
-    }
-    const scaled = Math.min(
-      1,
-      (magnitude - this.thresholds.gamepadDeadzone) /
-        (1 - this.thresholds.gamepadDeadzone),
-    );
-    return { x: (ax / magnitude) * scaled, y: (ay / magnitude) * scaled };
-  }
-
-  private normalizeThrust(x: number, y: number): Vec2 {
-    const length = Math.hypot(x, y);
-    if (length > 1) {
-      return { x: x / length, y: y / length };
-    }
-    return { x, y };
-  }
 }
