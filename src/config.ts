@@ -1,8 +1,11 @@
 import type {
   AsteroidSlot,
+  CommodityDef,
   GameConfig,
   ProgressionConfig,
   GateDef,
+  HazardsConfig,
+  RecipeDef,
   SectorDef,
   SectorTheme,
 } from './simulation/types';
@@ -15,6 +18,160 @@ function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
 function cloneGates(gates: GateDef[]): GateDef[] {
   return gates.map((gate) => ({ ...gate }));
 }
+
+function cloneHazards(hazards: HazardsConfig): HazardsConfig {
+  return {
+    driftingRocks: hazards.driftingRocks.map((rock) => ({ ...rock })),
+    debrisFields: hazards.debrisFields.map((field) => ({ ...field })),
+    ionStorms: hazards.ionStorms.map((storm) => ({ ...storm })),
+  };
+}
+
+const GOODS: CommodityDef[] = [
+  {
+    id: 'refined-ingot',
+    name: 'Refined ingot',
+    pricePerUnit: 18,
+    storyItemId: 'ingot',
+  },
+  { id: 'alloy', name: 'Alloy', pricePerUnit: 90 },
+  { id: 'catalyst', name: 'Catalyst', pricePerUnit: 80 },
+  { id: 'hull-panel', name: 'Hull panel', pricePerUnit: 130 },
+];
+
+const RECIPES: RecipeDef[] = [
+  {
+    id: 'refined-ingot',
+    name: 'Refined ingot',
+    description: 'Smelt 2 raw ore of any type into 1 refined ingot.',
+    tier: 1,
+    ingredients: [{ kind: 'any-ore', count: 2 }],
+    output: { itemId: 'refined-ingot', count: 1 },
+    creditFee: 2,
+  },
+  {
+    id: 'alloy',
+    name: 'Alloy',
+    description: 'Combine 3 refined ingots into 1 alloy.',
+    tier: 2,
+    ingredients: [{ kind: 'item', itemId: 'refined-ingot', count: 3 }],
+    output: { itemId: 'alloy', count: 1 },
+    creditFee: 4,
+  },
+  {
+    id: 'catalyst',
+    name: 'Catalyst',
+    description: 'Refine 2 ingots with 1 raw ore into 1 catalyst.',
+    tier: 2,
+    ingredients: [
+      { kind: 'item', itemId: 'refined-ingot', count: 2 },
+      { kind: 'any-ore', count: 1 },
+    ],
+    output: { itemId: 'catalyst', count: 1 },
+    creditFee: 3,
+  },
+  {
+    id: 'hull-panel',
+    name: 'Hull panel',
+    description: 'Forge 4 refined ingots into 1 hull panel.',
+    tier: 2,
+    ingredients: [{ kind: 'item', itemId: 'refined-ingot', count: 4 }],
+    output: { itemId: 'hull-panel', count: 1 },
+    creditFee: 5,
+  },
+];
+
+// Per-sector hazards live in each SectorDef. Slow drifting rocks, one debris
+// field and one cycling ion storm per sector, placed clear of stations, spawns,
+// gates and the inner ring so each sector stays navigable.
+const HOME_HAZARDS: HazardsConfig = {
+  driftingRocks: [
+    { id: 'home-rock-a', x: 420, y: 980, radius: 28, vx: 24, vy: 0, damage: 18 },
+    { id: 'home-rock-b', x: 1660, y: 980, radius: 26, vx: -18, vy: 6, damage: 14 },
+    { id: 'home-rock-c', x: 1760, y: 150, radius: 22, vx: 8, vy: 5, damage: 10 },
+  ],
+  debrisFields: [
+    { id: 'home-debris-a', x: 620, y: 150, radius: 120, damagePerSecond: 8 },
+  ],
+  ionStorms: [
+    {
+      id: 'home-storm-a',
+      x: 1640,
+      y: 820,
+      radius: 170,
+      damagePerSecond: 12,
+      activeDuration: 4,
+      calmDuration: 4,
+      phaseOffset: 0,
+    },
+  ],
+};
+
+const INNER_RIM_HAZARDS: HazardsConfig = {
+  driftingRocks: [
+    { id: 'inner-rock-a', x: 1200, y: 1050, radius: 30, vx: -20, vy: 0, damage: 18 },
+    { id: 'inner-rock-b', x: 420, y: 1050, radius: 26, vx: 12, vy: 0, damage: 15 },
+  ],
+  debrisFields: [
+    { id: 'inner-debris-a', x: 1500, y: 1080, radius: 130, damagePerSecond: 10 },
+  ],
+  ionStorms: [
+    {
+      id: 'inner-storm-a',
+      x: 1050,
+      y: 180,
+      radius: 160,
+      damagePerSecond: 12,
+      activeDuration: 5,
+      calmDuration: 5,
+      phaseOffset: 1,
+    },
+  ],
+};
+
+const DEEP_FIELD_HAZARDS: HazardsConfig = {
+  driftingRocks: [
+    { id: 'deep-rock-a', x: 600, y: 1100, radius: 32, vx: 18, vy: 0, damage: 20 },
+    { id: 'deep-rock-b', x: 1900, y: 1100, radius: 26, vx: -14, vy: 0, damage: 16 },
+  ],
+  debrisFields: [
+    { id: 'deep-debris-a', x: 500, y: 280, radius: 130, damagePerSecond: 10 },
+  ],
+  ionStorms: [
+    {
+      id: 'deep-storm-a',
+      x: 1750,
+      y: 280,
+      radius: 160,
+      damagePerSecond: 14,
+      activeDuration: 5,
+      calmDuration: 5,
+      phaseOffset: 2,
+    },
+  ],
+};
+
+const SEALED_CLAIM_HAZARDS: HazardsConfig = {
+  driftingRocks: [
+    { id: 'sealed-rock-a', x: 400, y: 150, radius: 26, vx: 16, vy: 0, damage: 22 },
+    { id: 'sealed-rock-b', x: 1600, y: 1050, radius: 30, vx: -18, vy: 0, damage: 18 },
+  ],
+  debrisFields: [
+    { id: 'sealed-debris-a', x: 1500, y: 160, radius: 130, damagePerSecond: 12 },
+  ],
+  ionStorms: [
+    {
+      id: 'sealed-storm-a',
+      x: 300,
+      y: 1000,
+      radius: 160,
+      damagePerSecond: 14,
+      activeDuration: 4,
+      calmDuration: 5,
+      phaseOffset: 3,
+    },
+  ],
+};
 
 const HOME_SLOTS: AsteroidSlot[] = [
   { id: 0, x: 1280, y: 470, radius: 42 },
@@ -396,6 +553,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 1,
         },
       ]),
+      hazards: cloneHazards(HOME_HAZARDS),
       theme: { ...HOME_THEME },
     },
     {
@@ -438,6 +596,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 2,
         },
       ]),
+      hazards: cloneHazards(INNER_RIM_HAZARDS),
       theme: { ...INNER_RIM_THEME },
     },
     {
@@ -480,6 +639,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 3,
         },
       ]),
+      hazards: cloneHazards(DEEP_FIELD_HAZARDS),
       theme: { ...DEEP_FIELD_THEME },
     },
     {
@@ -513,6 +673,7 @@ function createSectors(): SectorDef[] {
           requiredChapter: 0,
         },
       ]),
+      hazards: cloneHazards(SEALED_CLAIM_HAZARDS),
       theme: { ...SEALED_CLAIM_THEME },
     },
   ];
@@ -1214,7 +1375,6 @@ export function createDefaultConfig(): GameConfig {
       thrustAcceleration: 340,
       drag: 0.55,
       maxSpeed: 240,
-      hullMax: 100,
     },
     mining: {
       range: 170,
@@ -1233,6 +1393,12 @@ export function createDefaultConfig(): GameConfig {
       { id: 'deep-cobalt', name: 'Deep cobalt', pricePerUnit: 25 },
       { id: 'voidglass', name: 'Voidglass', pricePerUnit: 50 },
     ],
+    goods: GOODS.map((good) => ({ ...good })),
+    recipes: RECIPES.map((recipe) => ({
+      ...recipe,
+      ingredients: recipe.ingredients.map((ingredient) => ({ ...ingredient })),
+      output: { ...recipe.output },
+    })),
     economy: {
       startingCredits: 0,
     },
@@ -1246,6 +1412,12 @@ export function createDefaultConfig(): GameConfig {
         ...node,
         effect: node.effect.map((effect) => ({ ...effect })),
       })),
+    },
+    hull: {
+      max: 100,
+      repairCostPerUnit: 1,
+      towCargoLossFraction: 0.25,
+      towRestoredHullFraction: 0.25,
     },
     input: {
       gamepadDeadzone: 0.25,

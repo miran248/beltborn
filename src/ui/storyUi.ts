@@ -40,6 +40,7 @@ export class StoryUi {
   private readonly logBody: HTMLDivElement;
   private readonly orderBoard: HTMLDivElement | null;
   private logOpen = false;
+  private orderBoardSignature: string | null = null;
   private previousGamepadButtons: boolean[] = [];
   private currentPortrait: string | null = null;
   private readonly cleanup: Array<() => void> = [];
@@ -421,11 +422,49 @@ export class StoryUi {
     if (!this.orderBoard) return;
     if (!story || !docked) {
       this.orderBoard.classList.add('hidden');
+      if (!story) this.orderBoardSignature = null;
       return;
     }
     this.orderBoard.classList.remove('hidden');
     const list = this.orderBoard.querySelector('.order-board-list');
     if (!(list instanceof HTMLElement)) return;
+
+    const signature = JSON.stringify({
+      postGame: story.postGame,
+      sideOrders: story.sideOrders.map((order) => [
+        order.id,
+        order.title,
+        order.description,
+        order.amount,
+        order.progress,
+        order.accepted,
+        order.completedCount,
+        order.available,
+        order.rewards.credits,
+        order.rewards.xp,
+      ]),
+      generatedOrders: story.generatedOrders.map((order) => [
+        order.id,
+        order.description,
+        order.amount,
+        order.progress,
+        order.accepted,
+        order.rewards.credits,
+        order.rewards.xp,
+      ]),
+    });
+    if (signature === this.orderBoardSignature) return;
+    this.orderBoardSignature = signature;
+
+    const active = document.activeElement;
+    const focusedOrder =
+      active instanceof HTMLButtonElement &&
+      list.contains(active) &&
+      active.dataset.orderKind !== undefined &&
+      active.dataset.orderId !== undefined
+        ? { kind: active.dataset.orderKind, id: active.dataset.orderId }
+        : null;
+
     list.replaceChildren();
 
     for (const order of story.sideOrders) {
@@ -463,6 +502,22 @@ export class StoryUi {
           0,
         );
         list.append(row);
+      }
+    }
+
+    if (focusedOrder) {
+      const buttons = list.querySelectorAll<HTMLButtonElement>(
+        'button[data-order-kind]',
+      );
+      for (const button of Array.from(buttons)) {
+        if (
+          button.dataset.orderKind === focusedOrder.kind &&
+          button.dataset.orderId === focusedOrder.id &&
+          !button.disabled
+        ) {
+          button.focus();
+          break;
+        }
       }
     }
   }

@@ -36,6 +36,12 @@ const hud = new Hud(config, {
     input.clearGameplayEdges();
     sim.closeSkillTree();
   },
+  onRefine: (recipeId) => {
+    sim.refine(recipeId);
+  },
+  onRepair: () => {
+    sim.repairHull();
+  },
 });
 sim.startStory();
 const storyUi = new StoryUi({
@@ -61,8 +67,16 @@ function frame(now: number): void {
 
   const beforeSnapshot = sim.getSnapshot();
   input.setOverlayOpen(beforeSnapshot.progression.skillTreeOpen);
+  input.setDocked(beforeSnapshot.docked);
+  input.setBlockingDialogue(beforeSnapshot.story?.blockingDialogue === true);
   const sampled = input.sample(beforeSnapshot.ship, screenToWorld);
   const uiNav = input.consumeUiNav();
+  hud.handleMenuEdges({
+    up: sampled.menuUp === true,
+    down: sampled.menuDown === true,
+    confirm: sampled.menuConfirm === true,
+  });
+  input.menuConsumed();
   accumulator += elapsed;
 
   let stepped = false;

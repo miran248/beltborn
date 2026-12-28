@@ -152,7 +152,7 @@ export function baseSkillStats(config: GameConfig): SkillStats {
     cargoCapacity: config.cargo.capacity,
     thrustAcceleration: config.ship.thrustAcceleration,
     maxSpeed: config.ship.maxSpeed,
-    hullMax: config.ship.hullMax,
+    hullMax: config.hull.max,
     miningRange: config.mining.range,
     miningArcDegrees: config.mining.arcDegrees,
     miningRate: config.mining.baseRate,

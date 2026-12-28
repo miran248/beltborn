@@ -2,6 +2,7 @@ import type {
   DeviceKind,
   GameConfig,
   GateDef,
+  HullConfig,
   SectorDef,
   SkillStats,
   Vec2,
@@ -28,6 +29,21 @@ import {
   type ChapterProgress,
 } from './world';
 import {
+  cargoUnits,
+  checkRefine,
+  evaluateSale,
+  type RefineFailure,
+} from './refining';
+import {
+  checkRepair,
+  computeTowCargoLoss,
+  hullRepairCost,
+  isIonStormActive,
+  pointInCircle,
+  restoredHull,
+  type RepairFailure,
+} from './hazards';
+import {
   StoryState,
   type StoryEvent,
   type StoryRestoreResult,
@@ -45,6 +61,10 @@ export interface TickInput {
   cancelPressed: boolean;
   skillTreePressed: boolean;
   activeDevice: DeviceKind;
+  /** One-shot dock-overlay navigation edges (ignored by the simulation core). */
+  menuUp?: boolean;
+  menuDown?: boolean;
+  menuConfirm?: boolean;
 }
 
 export interface AsteroidSnapshot {
@@ -107,6 +127,56 @@ export interface ProgressionSnapshot {
   skillTreeOpen: boolean;
 }
 
+export interface HullSnapshot {
+  value: number;
+  max: number;
+}
+
+export interface DriftingRockSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  vx: number;
+  vy: number;
+  damage: number;
+}
+
+export interface DebrisFieldSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+}
+
+export interface IonStormSnapshot {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  damagePerSecond: number;
+  active: boolean;
+}
+
+export interface HazardsSnapshot {
+  driftingRocks: readonly DriftingRockSnapshot[];
+  debrisFields: readonly DebrisFieldSnapshot[];
+  ionStorms: readonly IonStormSnapshot[];
+}
+
+export interface RefineOptionSnapshot {
+  recipeId: string;
+  available: boolean;
+  reason: RefineFailure | null;
+}
+
+export interface RepairOptionSnapshot {
+  available: boolean;
+  cost: number;
+  reason: RepairFailure | null;
+}
+
 export interface SectorSnapshot {
   id: string;
   name: string;
@@ -165,6 +235,12 @@ export interface SimSnapshot {
   beam: BeamSnapshot;
   aim: Vec2;
   activeDevice: DeviceKind;
+  hull: HullSnapshot;
+  hazards: HazardsSnapshot;
+  towCount: number;
+  lastTowCargoLost: Readonly<Record<string, number>>;
+  refineOptions: readonly RefineOptionSnapshot[];
+  repairOption: RepairOptionSnapshot;
   story: StorySnapshot | null;
 }
 
@@ -185,11 +261,21 @@ export type SellResult =
   | { ok: true; units: number; creditsEarned: number }
   | { ok: false; reason: 'not-docked' | 'empty-cargo' };
 
+export type RefineResult = { ok: true } | { ok: false; reason: RefineFailure };
+
+export type RepairResult =
+  | { ok: true; repaired: number; cost: number }
+  | { ok: false; reason: RepairFailure };
+
 export type OrderResult =
   | { ok: true }
   | { ok: false; reason: 'not-started' | 'not-docked' | 'unavailable' };
 
 interface MutableAsteroid extends AsteroidSnapshot {}
+
+interface MutableRock extends DriftingRockSnapshot {
+  touchingShip: boolean;
+}
 
 function normalizeAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -203,6 +289,18 @@ export class Simulation {
   private currentSector: SectorDef;
   private chapter: number;
   private postGame = false;
+  private rocks: MutableRock[] = [];
+  private debrisFields: DebrisFieldSnapshot[] = [];
+  private ionStorms: Array<{
+    id: string;
+    x: number;
+    y: number;
+    radius: number;
+    damagePerSecond: number;
+    activeDuration: number;
+    calmDuration: number;
+    phaseOffset: number;
+  }> = [];
   private cargo: Record<string, number> = {};
   private credits: number;
   private xp = 0;
@@ -210,6 +308,9 @@ export class Simulation {
   private skillStats: SkillStats;
   private skillTreeOpen = false;
   private docked = false;
+  private hull: number;
+  private towCount = 0;
+  private lastTowCargoLost: Record<string, number> = {};
   private beam: BeamSnapshot = {
     active: false,
     targetId: null,
@@ -223,14 +324,17 @@ export class Simulation {
   private miningProgress = 0;
   private miningTargetId: number | null = null;
   private story: StoryState | null = null;
+  private refineYieldCarry = 0;
 
   constructor(config: GameConfig) {
     this.config = config;
     this.credits = config.economy.startingCredits;
     this.skillStats = deriveSkillStats(config, this.nodeRanks);
+    this.hull = this.skillStats.hullMax;
     this.chapter = config.startingChapter;
     this.currentSector = getSector(config, config.startSectorId);
     this.asteroids = this.buildAsteroids(this.currentSector);
+    this.buildHazards(this.currentSector);
     this.ship = {
       x: this.currentSector.spawn.x,
       y: this.currentSector.spawn.y,
@@ -280,10 +384,17 @@ export class Simulation {
     this.time += dt;
     this.story?.tick(dt);
     this.updateAsteroidTimers(dt);
+    this.updateRocks(dt);
     this.integrateShip(input.thrust, dt);
     this.resolveBoundary();
+    this.updateRockContacts();
     this.resolveCollisions();
     this.resolveBoundary();
+
+    if (this.hull <= 0) {
+      this.towToStation();
+      return;
+    }
 
     if (input.interactPressed && !interactConsumed) {
       if (this.isInDockRange()) {
@@ -297,6 +408,12 @@ export class Simulation {
       }
     }
 
+    this.applyFieldDamage(dt);
+    if (this.hull <= 0) {
+      this.towToStation();
+      return;
+    }
+
     this.updateMining(input.mine, dt);
   }
 
@@ -304,32 +421,70 @@ export class Simulation {
     if (!this.docked) {
       return { ok: false, reason: 'not-docked' };
     }
-    const units = this.cargoUsed();
-    if (units <= 0) {
+    const sale = evaluateSale(this.config, this.cargo);
+    if (sale.units <= 0) {
       return { ok: false, reason: 'empty-cargo' };
     }
     let creditsEarned = 0;
     const priceMultiplier = this.skillStats.sellPriceMultiplier;
-    const delivered: Array<{ itemId: string; units: number }> = [];
-    for (const oreType of this.config.oreTypes) {
-      const count = this.cargo[oreType.id] ?? 0;
-      if (count > 0) {
-        creditsEarned += Math.round(
-          count * oreType.pricePerUnit * priceMultiplier,
-        );
-        delivered.push({ itemId: oreType.id, units: count });
-        this.cargo[oreType.id] = 0;
-      }
+    for (const line of sale.lines) {
+      creditsEarned += Math.round(
+        line.count * line.pricePerUnit * priceMultiplier,
+      );
+      this.cargo[line.itemId] = 0;
     }
     this.credits += creditsEarned;
-    for (const entry of delivered) {
+    for (const line of sale.lines) {
       this.recordStoryEvent({
         type: 'deliver',
-        itemId: entry.itemId,
-        units: entry.units,
+        itemId: this.storyItemIdFor(line.itemId),
+        units: line.count,
       });
     }
-    return { ok: true, units, creditsEarned };
+    return { ok: true, units: sale.units, creditsEarned };
+  }
+
+  refine(recipeId: string): RefineResult {
+    const check = checkRefine(this.config, recipeId, {
+      docked: this.docked,
+      cargo: this.cargo,
+      credits: this.credits,
+      cargoCapacity: this.skillStats.cargoCapacity,
+    });
+    if (!check.ok) {
+      return { ok: false, reason: check.reason };
+    }
+    const { plan } = check;
+    for (const [id, count] of Object.entries(plan.consumed)) {
+      this.cargo[id] = Math.max(0, (this.cargo[id] ?? 0) - count);
+    }
+    const exact =
+      plan.outputCount * this.skillStats.refineryYield + this.refineYieldCarry;
+    const granted = Math.floor(exact + 1e-9);
+    const space = this.skillStats.cargoCapacity - cargoUnits(this.cargo);
+    const added = Math.min(granted, space);
+    this.refineYieldCarry = Math.max(0, exact - granted) + (granted - added);
+    this.cargo[plan.outputId] =
+      (this.cargo[plan.outputId] ?? 0) + added;
+    this.credits -= plan.creditFee;
+    this.awardCraftXp(added);
+    return { ok: true };
+  }
+
+  repairHull(): RepairResult {
+    const hullConfig = this.hullConfig();
+    const check = checkRepair(
+      hullConfig,
+      this.hull,
+      this.credits,
+      this.docked,
+    );
+    if (!check.ok) {
+      return { ok: false, reason: check.reason };
+    }
+    this.credits -= check.cost;
+    this.hull = hullConfig.max;
+    return { ok: true, repaired: check.repaired, cost: check.cost };
   }
 
   awardXp(amount: number): XpAwardResult {
@@ -378,7 +533,7 @@ export class Simulation {
       return result;
     }
     this.nodeRanks[node.id] = (this.nodeRanks[node.id] ?? 0) + 1;
-    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    this.refreshSkillStats();
     return { ok: true };
   }
 
@@ -396,7 +551,7 @@ export class Simulation {
     }
     this.credits -= cost;
     this.nodeRanks = {};
-    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    this.refreshSkillStats();
     return { ok: true, refundedPoints: spent, creditsSpent: cost };
   }
 
@@ -533,6 +688,33 @@ export class Simulation {
     const sector = this.currentSector;
     const progress = this.progress();
     const storySnapshot = this.story ? this.story.getSnapshot() : null;
+    const hullConfig = this.hullConfig();
+    const refineOptions: RefineOptionSnapshot[] = this.config.recipes.map(
+      (recipe) => {
+        const check = checkRefine(this.config, recipe.id, {
+          docked: this.docked,
+          cargo: this.cargo,
+          credits: this.credits,
+          cargoCapacity: this.skillStats.cargoCapacity,
+        });
+        return check.ok
+          ? { recipeId: recipe.id, available: true, reason: null }
+          : { recipeId: recipe.id, available: false, reason: check.reason };
+      },
+    );
+    const repairCheck = checkRepair(
+      hullConfig,
+      this.hull,
+      this.credits,
+      this.docked,
+    );
+    const repairOption: RepairOptionSnapshot = repairCheck.ok
+      ? { available: true, cost: repairCheck.cost, reason: null }
+      : {
+          available: false,
+          cost: hullRepairCost(hullConfig, this.hull),
+          reason: repairCheck.reason,
+        };
     return {
       time: this.time,
       ship: { ...this.ship },
@@ -604,8 +786,42 @@ export class Simulation {
       beam: { ...this.beam },
       aim: { ...this.aim },
       activeDevice: this.activeDevice,
+      hull: { value: this.hull, max: hullConfig.max },
+      hazards: {
+        driftingRocks: this.rocks.map((rock) => ({
+          id: rock.id,
+          x: rock.x,
+          y: rock.y,
+          radius: rock.radius,
+          vx: rock.vx,
+          vy: rock.vy,
+          damage: rock.damage,
+        })),
+        debrisFields: this.debrisFields.map((field) => ({ ...field })),
+        ionStorms: this.ionStorms.map((storm) => ({
+          id: storm.id,
+          x: storm.x,
+          y: storm.y,
+          radius: storm.radius,
+          damagePerSecond: storm.damagePerSecond,
+          active: isIonStormActive(storm, this.time),
+        })),
+      },
+      towCount: this.towCount,
+      lastTowCargoLost: { ...this.lastTowCargoLost },
+      refineOptions,
+      repairOption,
       story: storySnapshot,
     };
+  }
+
+  private hullConfig(): HullConfig {
+    return { ...this.config.hull, max: this.skillStats.hullMax };
+  }
+
+  private refreshSkillStats(): void {
+    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    this.hull = Math.min(this.hull, this.skillStats.hullMax);
   }
 
   private applyStoryUpdate(update: StoryUpdate): void {
@@ -619,6 +835,11 @@ export class Simulation {
         this.awardXp(reward.xp);
       }
     }
+  }
+
+  private storyItemIdFor(itemId: string): string {
+    const good = this.config.goods.find((candidate) => candidate.id === itemId);
+    return good?.storyItemId ?? itemId;
   }
 
   private progress(): ChapterProgress {
@@ -654,10 +875,41 @@ export class Simulation {
     }));
   }
 
+  private buildHazards(sector: SectorDef): void {
+    this.rocks = sector.hazards.driftingRocks.map((rock) => ({
+      id: rock.id,
+      x: rock.x,
+      y: rock.y,
+      radius: rock.radius,
+      vx: rock.vx,
+      vy: rock.vy,
+      damage: rock.damage,
+      touchingShip: false,
+    }));
+    this.debrisFields = sector.hazards.debrisFields.map((field) => ({
+      id: field.id,
+      x: field.x,
+      y: field.y,
+      radius: field.radius,
+      damagePerSecond: field.damagePerSecond,
+    }));
+    this.ionStorms = sector.hazards.ionStorms.map((storm) => ({
+      id: storm.id,
+      x: storm.x,
+      y: storm.y,
+      radius: storm.radius,
+      damagePerSecond: storm.damagePerSecond,
+      activeDuration: storm.activeDuration,
+      calmDuration: storm.calmDuration,
+      phaseOffset: storm.phaseOffset,
+    }));
+  }
+
   private enterSector(sectorId: string): void {
     const next = getSector(this.config, sectorId);
     this.currentSector = next;
     this.asteroids = this.buildAsteroids(next);
+    this.buildHazards(next);
     this.ship = {
       x: next.spawn.x,
       y: next.spawn.y,
@@ -727,6 +979,35 @@ export class Simulation {
     }
   }
 
+  private updateRocks(dt: number): void {
+    const width = this.currentSector.width;
+    const height = this.currentSector.height;
+    for (const rock of this.rocks) {
+      let x = rock.x + rock.vx * dt;
+      let y = rock.y + rock.vy * dt;
+      let vx = rock.vx;
+      let vy = rock.vy;
+      if (x < rock.radius) {
+        x = rock.radius;
+        vx = Math.abs(vx);
+      } else if (x > width - rock.radius) {
+        x = width - rock.radius;
+        vx = -Math.abs(vx);
+      }
+      if (y < rock.radius) {
+        y = rock.radius;
+        vy = Math.abs(vy);
+      } else if (y > height - rock.radius) {
+        y = height - rock.radius;
+        vy = -Math.abs(vy);
+      }
+      rock.x = x;
+      rock.y = y;
+      rock.vx = vx;
+      rock.vy = vy;
+    }
+  }
+
   private integrateShip(thrust: Vec2, dt: number): void {
     let tx = thrust.x;
     let ty = thrust.y;
@@ -778,6 +1059,25 @@ export class Simulation {
     }
   }
 
+  /** Impact damage once per contact; contact only resets after clear separation. */
+  private updateRockContacts(): void {
+    for (const rock of this.rocks) {
+      const minDistance = this.ship.radius + rock.radius;
+      const distance = Math.hypot(
+        this.ship.x - rock.x,
+        this.ship.y - rock.y,
+      );
+      if (distance < minDistance) {
+        if (!rock.touchingShip) {
+          rock.touchingShip = true;
+          this.damageHull(rock.damage);
+        }
+      } else if (distance > minDistance + 0.5) {
+        rock.touchingShip = false;
+      }
+    }
+  }
+
   private resolveCollisions(): void {
     for (let pass = 0; pass < 2; pass += 1) {
       const station = this.currentSector.station;
@@ -785,6 +1085,9 @@ export class Simulation {
       for (const asteroid of this.asteroids) {
         if (!asteroid.active) continue;
         this.collideWithCircle(asteroid.x, asteroid.y, asteroid.radius);
+      }
+      for (const rock of this.rocks) {
+        this.collideWithCircle(rock.x, rock.y, rock.radius);
       }
     }
   }
@@ -814,6 +1117,60 @@ export class Simulation {
       this.ship.vx -= inwardSpeed * nx;
       this.ship.vy -= inwardSpeed * ny;
     }
+  }
+
+  private applyFieldDamage(dt: number): void {
+    const x = this.ship.x;
+    const y = this.ship.y;
+    let damage = 0;
+    for (const field of this.debrisFields) {
+      if (pointInCircle(x, y, field.x, field.y, field.radius)) {
+        damage += field.damagePerSecond * dt;
+      }
+    }
+    for (const storm of this.ionStorms) {
+      if (
+        isIonStormActive(storm, this.time) &&
+        pointInCircle(x, y, storm.x, storm.y, storm.radius)
+      ) {
+        damage += storm.damagePerSecond * dt;
+      }
+    }
+    if (damage > 0) {
+      this.damageHull(damage);
+    }
+  }
+
+  private damageHull(amount: number): void {
+    if (amount <= 0) return;
+    this.hull = Math.max(0, this.hull - amount);
+  }
+
+  private towToStation(): void {
+    const { lost, remaining } = computeTowCargoLoss(
+      this.cargo,
+      this.config.hull.towCargoLossFraction,
+    );
+    this.cargo = remaining;
+    this.lastTowCargoLost = lost;
+    this.towCount += 1;
+    this.hull = restoredHull(this.hullConfig());
+    this.enterSector(this.config.startSectorId);
+    const station = this.currentSector.station;
+    const dockLimit = Math.max(
+      station.radius + this.ship.radius,
+      station.dockRadius - 1,
+    );
+    const berth = Math.min(
+      station.radius + this.ship.radius + 8,
+      dockLimit,
+    );
+    this.ship.x = station.x + berth;
+    this.ship.y = station.y;
+    for (const rock of this.rocks) {
+      rock.touchingShip = false;
+    }
+    this.dock();
   }
 
   private isInDockRange(): boolean {
@@ -954,10 +1311,6 @@ export class Simulation {
   }
 
   private cargoUsed(): number {
-    let total = 0;
-    for (const amount of Object.values(this.cargo)) {
-      total += amount;
-    }
-    return total;
+    return cargoUnits(this.cargo);
   }
 }

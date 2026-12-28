@@ -549,6 +549,72 @@ describe('skill node effects', () => {
     expect(sim.sellAll()).toEqual({ ok: true, units: 12, creditsEarned: 298 });
   });
 
+  it('applies hull max nodes to the hull system, repair cost and respec clamping', () => {
+    const config = dockedConfig();
+    config.economy.startingCredits = 1000;
+    const sim = fundedSim(config);
+    expect(sim.getSnapshot().hull).toEqual({ value: 100, max: 100 });
+    expect(sim.buySkillNode('hull-plating')).toEqual({ ok: true });
+    expect(sim.getSnapshot().hull).toEqual({ value: 100, max: 125 });
+    expect(sim.getSnapshot().repairOption.cost).toBe(25);
+
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+    expect(sim.getSnapshot().repairOption).toEqual({
+      available: true,
+      cost: 25,
+      reason: null,
+    });
+    const creditsBefore = sim.getSnapshot().credits;
+    expect(sim.repairHull()).toEqual({ ok: true, repaired: 25, cost: 25 });
+    expect(sim.getSnapshot().credits).toBe(creditsBefore - 25);
+    expect(sim.getSnapshot().hull).toEqual({ value: 125, max: 125 });
+
+    expect(sim.respecSkillTree()).toEqual({
+      ok: true,
+      refundedPoints: 1,
+      creditsSpent: 60,
+    });
+    expect(sim.getSnapshot().skillStats.hullMax).toBe(100);
+    expect(sim.getSnapshot().hull).toEqual({ value: 100, max: 100 });
+  });
+
+  it('applies refinery yield and crafting XP to refines', () => {
+    const config = saleConfig();
+    config.economy.startingCredits = 100;
+    const sim = fundedSim(config);
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 750, y: 600 },
+      mine: true,
+    });
+    for (let i = 0; i < 220; i += 1) sim.tick(mining, DT);
+    expect(sim.getSnapshot().cargo.used).toBe(10);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+
+    for (let i = 0; i < 3; i += 1) {
+      expect(sim.buySkillNode('refinery-tuning')).toEqual({ ok: true });
+    }
+    for (let i = 0; i < 2; i += 1) {
+      expect(sim.buySkillNode('yield-catalysts')).toEqual({ ok: true });
+    }
+    expect(sim.getSnapshot().skillStats.refineryYield).toBeCloseTo(1.6);
+
+    const xpBefore = sim.getSnapshot().progression.xp;
+    const creditsBefore = sim.getSnapshot().credits;
+    for (let i = 0; i < 5; i += 1) {
+      expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    }
+    const snapshot = sim.getSnapshot();
+    expect(snapshot.cargo.units['refined-ingot']).toBe(8);
+    expect(snapshot.cargo.units.ore ?? 0).toBe(0);
+    expect(snapshot.credits).toBe(creditsBefore - 5 * 2);
+    expect(snapshot.progression.xp).toBe(
+      xpBefore + 8 * config.progression.xp.craftingPerItem,
+    );
+  });
+
   it('compounds multipliers per rank and clamps ranks at the node max', () => {
     const config = createDefaultConfig();
     const single = deriveSkillStats(config, { 'market-contacts': 1 });
