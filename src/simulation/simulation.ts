@@ -1,4 +1,15 @@
-import type { DeviceKind, GameConfig, Vec2 } from './types';
+import type {
+  AutoSaveTrigger,
+  DeviceKind,
+  GameConfig,
+  HullState,
+  MissionRunState,
+  ProgressionState,
+  RunState,
+  SaveStateSnapshot,
+  Vec2,
+} from './types';
+import { findMission } from './campaign';
 
 export interface TickInput {
   thrust: Vec2;
@@ -56,8 +67,16 @@ export interface StationSnapshot {
   dockRadius: number;
 }
 
+export interface ProgressionSnapshot {
+  xp: number;
+  level: number;
+  skillPoints: number;
+  nextLevelXp: number | null;
+}
+
 export interface SimSnapshot {
   time: number;
+  sectorId: string;
   ship: ShipSnapshot;
   asteroids: readonly AsteroidSnapshot[];
   station: StationSnapshot;
@@ -70,6 +89,10 @@ export interface SimSnapshot {
   beam: BeamSnapshot;
   aim: Vec2;
   activeDevice: DeviceKind;
+  progression: ProgressionSnapshot;
+  objective: string | null;
+  hull: { current: number; max: number };
+  save: SaveStateSnapshot;
 }
 
 export type PurchaseFailure =
@@ -92,6 +115,7 @@ function normalizeAngle(angle: number): number {
 
 export class Simulation {
   private readonly config: GameConfig;
+  private sectorId: string;
   private time = 0;
   private ship: ShipSnapshot;
   private asteroids: MutableAsteroid[];
@@ -100,6 +124,11 @@ export class Simulation {
   private credits: number;
   private ownedUpgrades: Record<string, boolean> = {};
   private miningRate: number;
+  private progression: ProgressionState;
+  private hull: HullState;
+  private missions: MissionRunState;
+  private autoSaveRevision = 0;
+  private lastAutoSaveTrigger: AutoSaveTrigger | null = null;
   private docked = false;
   private beam: BeamSnapshot = {
     active: false,
@@ -114,11 +143,27 @@ export class Simulation {
   private miningProgress = 0;
   private miningTargetId: number | null = null;
 
-  constructor(config: GameConfig) {
+  constructor(config: GameConfig, initialState?: RunState) {
     this.config = config;
+    this.sectorId = config.sectors[0]?.id ?? 'home-belt';
     this.cargoCapacity = config.cargo.capacity;
     this.credits = config.economy.startingCredits;
     this.miningRate = config.mining.baseRate;
+    this.progression = {
+      xp: 0,
+      level: 1,
+      skillPoints: config.progression.skillPointsAtStart,
+      skillRanks: {},
+    };
+    this.hull = {
+      current: config.hazards.hull.max,
+      max: config.hazards.hull.max,
+    };
+    this.missions = {
+      chapter: 1,
+      currentMissionId: null,
+      completedMissionIds: [],
+    };
     this.ship = {
       x: config.ship.spawn.x,
       y: config.ship.spawn.y,
@@ -143,6 +188,88 @@ export class Simulation {
       flashTimer: 0,
       oreTypeId: config.asteroids.oreTypeId,
     }));
+
+    if (initialState) {
+      this.restoreFrom(initialState);
+    }
+  }
+
+  private restoreFrom(state: RunState): void {
+    this.sectorId = state.sectorId;
+    this.time = state.time;
+    this.ship = {
+      x: state.ship.x,
+      y: state.ship.y,
+      vx: state.ship.vx,
+      vy: state.ship.vy,
+      angle: state.ship.angle,
+      radius: this.config.ship.radius,
+    };
+    const reticleDistance = this.config.mining.aimReticleDistance;
+    this.aim = {
+      x: this.ship.x + Math.cos(this.ship.angle) * reticleDistance,
+      y: this.ship.y + Math.sin(this.ship.angle) * reticleDistance,
+    };
+
+    const savedAsteroids = new Map(
+      state.asteroids.map((asteroid) => [asteroid.id, asteroid]),
+    );
+    this.asteroids = this.config.asteroids.slots.map((slot) => {
+      const saved = savedAsteroids.get(slot.id);
+      if (!saved) {
+        return {
+          id: slot.id,
+          x: slot.x,
+          y: slot.y,
+          radius: slot.radius,
+          active: true,
+          integrity: this.config.asteroids.orePerAsteroid,
+          maxIntegrity: this.config.asteroids.orePerAsteroid,
+          respawnTimer: 0,
+          flashTimer: 0,
+          oreTypeId: this.config.asteroids.oreTypeId,
+        };
+      }
+      return {
+        id: slot.id,
+        x: slot.x,
+        y: slot.y,
+        radius: slot.radius,
+        active: saved.active,
+        integrity: saved.integrity,
+        maxIntegrity: this.config.asteroids.orePerAsteroid,
+        respawnTimer: saved.respawnTimer,
+        flashTimer: saved.flashTimer,
+        oreTypeId: this.config.asteroids.oreTypeId,
+      };
+    });
+
+    this.cargo = { ...state.cargo };
+    this.cargoCapacity = state.cargoCapacity;
+    this.credits = state.credits;
+    this.ownedUpgrades = { ...state.ownedUpgrades };
+    this.miningRate = state.miningRate;
+    this.progression = {
+      xp: state.progression.xp,
+      level: state.progression.level,
+      skillPoints: state.progression.skillPoints,
+      skillRanks: { ...state.progression.skillRanks },
+    };
+    this.hull = {
+      current: state.hull.current,
+      max: state.hull.max,
+    };
+    this.missions = {
+      chapter: state.missions.chapter,
+      currentMissionId: state.missions.currentMissionId,
+      completedMissionIds: [...state.missions.completedMissionIds],
+    };
+    this.autoSaveRevision = 0;
+    this.lastAutoSaveTrigger = null;
+    this.docked = false;
+    this.beam = { active: false, targetId: null, startX: 0, startY: 0, endX: 0, endY: 0 };
+    this.miningProgress = 0;
+    this.miningTargetId = null;
   }
 
   tick(input: TickInput, dt: number): void {
@@ -154,7 +281,7 @@ export class Simulation {
       this.clearBeam();
       this.resetMiningProgress();
       if (input.interactPressed || input.cancelPressed) {
-        this.docked = false;
+        this.undock();
       }
       return;
     }
@@ -189,6 +316,13 @@ export class Simulation {
       if (count > 0) {
         creditsEarned += count * oreType.pricePerUnit;
         this.cargo[oreType.id] = 0;
+      }
+    }
+    for (const good of this.config.craftedGoods) {
+      const count = this.cargo[good.id] ?? 0;
+      if (count > 0) {
+        creditsEarned += count * good.pricePerUnit;
+        this.cargo[good.id] = 0;
       }
     }
     this.credits += creditsEarned;
@@ -229,11 +363,60 @@ export class Simulation {
     this.ship.vy = 0;
     this.clearBeam();
     this.resetMiningProgress();
+    this.recordAutoSave('undock');
+  }
+
+  notifyMissionCompleted(missionId: string): void {
+    if (this.missions.completedMissionIds.includes(missionId)) return;
+    this.missions.completedMissionIds.push(missionId);
+    this.recordAutoSave('mission-complete');
+  }
+
+  getRunState(): RunState {
+    return {
+      sectorId: this.sectorId,
+      time: this.time,
+      ship: {
+        x: this.ship.x,
+        y: this.ship.y,
+        vx: this.ship.vx,
+        vy: this.ship.vy,
+        angle: this.ship.angle,
+      },
+      asteroids: this.asteroids.map((asteroid) => ({
+        id: asteroid.id,
+        active: asteroid.active,
+        integrity: asteroid.integrity,
+        respawnTimer: asteroid.respawnTimer,
+        flashTimer: asteroid.flashTimer,
+      })),
+      cargo: { ...this.cargo },
+      cargoCapacity: this.cargoCapacity,
+      credits: this.credits,
+      ownedUpgrades: { ...this.ownedUpgrades },
+      miningRate: this.miningRate,
+      progression: {
+        xp: this.progression.xp,
+        level: this.progression.level,
+        skillPoints: this.progression.skillPoints,
+        skillRanks: { ...this.progression.skillRanks },
+      },
+      hull: { current: this.hull.current, max: this.hull.max },
+      missions: {
+        chapter: this.missions.chapter,
+        currentMissionId: this.missions.currentMissionId,
+        completedMissionIds: [...this.missions.completedMissionIds],
+      },
+    };
   }
 
   getSnapshot(): SimSnapshot {
+    const mission = this.missions.currentMissionId
+      ? findMission(this.config, this.missions.currentMissionId)
+      : undefined;
     return {
       time: this.time,
+      sectorId: this.sectorId,
       ship: { ...this.ship },
       asteroids: this.asteroids.map((asteroid) => ({ ...asteroid })),
       station: {
@@ -257,7 +440,25 @@ export class Simulation {
       beam: { ...this.beam },
       aim: { ...this.aim },
       activeDevice: this.activeDevice,
+      progression: {
+        xp: this.progression.xp,
+        level: this.progression.level,
+        skillPoints: this.progression.skillPoints,
+        nextLevelXp:
+          this.config.progression.xpThresholds[this.progression.level - 1] ?? null,
+      },
+      objective: mission ? mission.title : null,
+      hull: { current: this.hull.current, max: this.hull.max },
+      save: {
+        revision: this.autoSaveRevision,
+        lastTrigger: this.lastAutoSaveTrigger,
+      },
     };
+  }
+
+  private recordAutoSave(trigger: AutoSaveTrigger): void {
+    this.autoSaveRevision += 1;
+    this.lastAutoSaveTrigger = trigger;
   }
 
   private updateAim(input: TickInput): void {
@@ -403,6 +604,7 @@ export class Simulation {
     this.ship.vy = 0;
     this.clearBeam();
     this.resetMiningProgress();
+    this.recordAutoSave('dock');
   }
 
   private updateMining(mine: boolean, dt: number): void {

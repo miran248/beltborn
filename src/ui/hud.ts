@@ -1,9 +1,11 @@
 import type { GameConfig } from '../simulation/types';
 import type { SimSnapshot } from '../simulation/simulation';
 import type { ScreenPoint } from '../render/gameRenderer';
+import type { UiAction } from '../simulation/uiInput';
+import { FocusNav, type FocusableControl } from './focusNav';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock';
+export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · Esc pause';
+export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · B pause';
 
 export interface HudHandlers {
   onSellAll: () => void;
@@ -22,13 +24,19 @@ export class Hud {
   private readonly root: HTMLDivElement;
   private readonly creditsValue: HTMLSpanElement;
   private readonly cargoValue: HTMLSpanElement;
+  private readonly progressionValue: HTMLDivElement;
+  private readonly objectiveValue: HTMLDivElement;
   private readonly dockPrompt: HTMLDivElement;
   private readonly hint: HTMLDivElement;
   private readonly stationLabel: HTMLDivElement;
   private readonly overlay: HTMLDivElement;
   private readonly sellDetail: HTMLDivElement;
   private readonly sellButton: HTMLButtonElement;
+  private readonly undockButton: HTMLButtonElement;
   private readonly upgradeRows: UpgradeRow[] = [];
+  private readonly focusNav: FocusNav;
+  private wasDocked = false;
+  private visible = true;
 
   constructor(
     private readonly config: GameConfig,
@@ -47,7 +55,11 @@ export class Hud {
     cargoLine.append('Cargo: ');
     this.cargoValue = document.createElement('span');
     cargoLine.append(this.cargoValue);
-    stats.append(creditsLine, cargoLine);
+    this.progressionValue = document.createElement('div');
+    this.progressionValue.className = 'hud-progression';
+    this.objectiveValue = document.createElement('div');
+    this.objectiveValue.className = 'hud-objective';
+    stats.append(creditsLine, cargoLine, this.progressionValue, this.objectiveValue);
 
     this.dockPrompt = document.createElement('div');
     this.dockPrompt.className = 'hud-prompt hidden';
@@ -76,6 +88,7 @@ export class Hud {
     this.sellDetail.className = 'sell-detail';
     this.sellButton = document.createElement('button');
     this.sellButton.type = 'button';
+    this.sellButton.tabIndex = -1;
     this.sellButton.textContent = 'Sell all';
     this.sellButton.addEventListener('click', handlers.onSellAll);
     sellSection.append(sellTitle, this.sellDetail, this.sellButton);
@@ -109,6 +122,7 @@ export class Hud {
 
       const button = document.createElement('button');
       button.type = 'button';
+      button.tabIndex = -1;
       button.textContent = 'Buy';
       button.addEventListener('click', () => handlers.onBuyUpgrade(upgrade.id));
 
@@ -118,12 +132,13 @@ export class Hud {
     }
     upgradesSection.append(upgradesTitle, upgradeList);
 
-    const undockButton = document.createElement('button');
-    undockButton.type = 'button';
-    undockButton.textContent = 'Undock';
-    undockButton.addEventListener('click', handlers.onUndock);
+    this.undockButton = document.createElement('button');
+    this.undockButton.type = 'button';
+    this.undockButton.tabIndex = -1;
+    this.undockButton.textContent = 'Undock';
+    this.undockButton.addEventListener('click', handlers.onUndock);
 
-    panel.append(sellSection, upgradesSection, undockButton);
+    panel.append(sellSection, upgradesSection, this.undockButton);
     this.overlay.append(panel);
 
     this.root.append(
@@ -134,32 +149,101 @@ export class Hud {
       this.overlay,
     );
 
+    const controls: FocusableControl[] = [
+      {
+        id: 'sell-all',
+        element: this.sellButton,
+        isEnabled: () => !this.sellButton.disabled,
+      },
+      ...this.upgradeRows.map((row) => ({
+        id: `upgrade-${row.id}`,
+        element: row.button,
+        isEnabled: () => !row.button.disabled,
+      })),
+      {
+        id: 'undock',
+        element: this.undockButton,
+        isEnabled: () => !this.undockButton.disabled,
+      },
+    ];
+    for (const control of controls) {
+      control.element.addEventListener('pointerenter', () => {
+        this.focusNav.focus(control.id);
+      });
+    }
+    this.focusNav = new FocusNav(controls);
+
     const container = document.getElementById('hud') ?? document.body;
     container.replaceChildren(this.root);
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.root.classList.toggle('hidden', !visible);
+    if (!visible) {
+      this.stationLabel.classList.add('hidden');
+    }
+  }
+
+  /** Feed a UI action to the dock overlay focus navigation. Returns true if handled. */
+  handleDockUiAction(action: UiAction): boolean {
+    if (!this.wasDocked) return false;
+    switch (action) {
+      case 'up':
+        this.focusNav.move(-1);
+        return true;
+      case 'down':
+        this.focusNav.move(1);
+        return true;
+      case 'confirm':
+        return this.focusNav.activate();
+      case 'back':
+        return false;
+      default:
+        return false;
+    }
   }
 
   update(snapshot: SimSnapshot): void {
     this.creditsValue.textContent = String(snapshot.credits);
     this.cargoValue.textContent = `${snapshot.cargo.used} / ${snapshot.cargo.capacity}`;
 
+    const progression = snapshot.progression;
+    this.progressionValue.textContent =
+      progression.nextLevelXp === null
+        ? `Level ${progression.level} · XP ${progression.xp}`
+        : `Level ${progression.level} · XP ${progression.xp} / ${progression.nextLevelXp}`;
+    this.objectiveValue.textContent =
+      `Objective: ${snapshot.objective ?? 'no active objective'}`;
+
     const gamepad = snapshot.activeDevice === 'gamepad';
     this.hint.textContent = gamepad ? GAMEPAD_HINT : KEYBOARD_HINT;
-    this.dockPrompt.textContent = gamepad ? 'Press A to dock' : 'Press E to dock';
+    this.dockPrompt.textContent = gamepad
+      ? 'Press A to dock · B pause'
+      : 'Press E to dock · Esc pause';
     this.dockPrompt.classList.toggle(
       'hidden',
       !(snapshot.canDock && !snapshot.docked),
     );
     this.overlay.classList.toggle('hidden', !snapshot.docked);
 
-    this.sellDetail.textContent = this.config.oreTypes
-      .map((oreType) => {
-        const units = snapshot.cargo.units[oreType.id] ?? 0;
-        return (
-          `${oreType.name}: ${units} units × ${oreType.pricePerUnit} credits ` +
-          `= ${units * oreType.pricePerUnit} credits`
-        );
-      })
-      .join(' · ');
+    const sellLines: string[] = [];
+    for (const oreType of this.config.oreTypes) {
+      const units = snapshot.cargo.units[oreType.id] ?? 0;
+      sellLines.push(
+        `${oreType.name}: ${units} units × ${oreType.pricePerUnit} credits ` +
+          `= ${units * oreType.pricePerUnit} credits`,
+      );
+    }
+    for (const good of this.config.craftedGoods) {
+      const units = snapshot.cargo.units[good.id] ?? 0;
+      if (units <= 0) continue;
+      sellLines.push(
+        `${good.name}: ${units} units × ${good.pricePerUnit} credits ` +
+          `= ${units * good.pricePerUnit} credits`,
+      );
+    }
+    this.sellDetail.textContent = sellLines.join(' · ');
     this.sellButton.disabled = snapshot.cargo.used <= 0;
 
     for (const row of this.upgradeRows) {
@@ -167,11 +251,20 @@ export class Hud {
       row.ownedBadge.classList.toggle('hidden', !owned);
       row.button.disabled = owned || snapshot.credits < row.cost;
     }
+
+    const justDocked = snapshot.docked && !this.wasDocked;
+    this.wasDocked = snapshot.docked;
+    this.focusNav.setVisible(snapshot.docked && this.visible);
+    if (justDocked) {
+      this.focusNav.reset();
+    } else {
+      this.focusNav.refresh();
+    }
   }
 
   updateStationLabel(point: ScreenPoint): void {
-    this.stationLabel.classList.toggle('hidden', !point.visible);
-    if (!point.visible) return;
+    this.stationLabel.classList.toggle('hidden', !point.visible || !this.visible);
+    if (!point.visible || !this.visible) return;
     this.stationLabel.style.transform =
       `translate(${Math.round(point.x)}px, ${Math.round(point.y)}px) ` +
       'translate(-50%, -150%)';

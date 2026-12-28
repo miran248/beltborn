@@ -9,6 +9,11 @@ import {
   type InputActivity,
 } from '../simulation/inputMode';
 import type { TickInput } from '../simulation/simulation';
+import {
+  uiActionForGamepadButton,
+  uiActionsForKey,
+  type UiAction,
+} from '../simulation/uiInput';
 
 export type ScreenToWorld = (clientX: number, clientY: number) => Vec2;
 
@@ -28,6 +33,7 @@ export class InputController {
   private mouseMoveAccumulator = 0;
   private pendingInteract = false;
   private pendingCancel = false;
+  private pendingUiActions: UiAction[] = [];
   private activeDevice: DeviceKind = 'keyboard';
   private previousButtons: boolean[] = [];
   private readonly cleanup: Array<() => void> = [];
@@ -62,6 +68,25 @@ export class InputController {
   actionsConsumed(): void {
     this.pendingInteract = false;
     this.pendingCancel = false;
+  }
+
+  consumeInteract(): void {
+    this.pendingInteract = false;
+  }
+
+  consumeCancel(): void {
+    this.pendingCancel = false;
+  }
+
+  /** Returns and clears the one-shot UI navigation edges latched since the last call. */
+  takeUiActions(): UiAction[] {
+    const actions = this.pendingUiActions;
+    this.pendingUiActions = [];
+    return actions;
+  }
+
+  clearUiActions(): void {
+    this.pendingUiActions = [];
   }
 
   sample(ship: ShipPose, screenToWorld: ScreenToWorld): TickInput {
@@ -135,9 +160,16 @@ export class InputController {
     const keyEvent = event as KeyboardEvent;
     this.keys.add(keyEvent.code);
     this.switchDevice({ kind: 'keyboardKey' });
+    const uiActions = uiActionsForKey(keyEvent.code, keyEvent.repeat);
+    if (uiActionsForKey(keyEvent.code, false).length > 0) {
+      keyEvent.preventDefault();
+    }
     if (!keyEvent.repeat) {
       if (keyEvent.code === 'KeyE') this.pendingInteract = true;
       if (keyEvent.code === 'Escape') this.pendingCancel = true;
+      for (const action of uiActions) {
+        this.pendingUiActions.push(action);
+      }
     }
   };
 
@@ -200,6 +232,7 @@ export class InputController {
     this.keys.clear();
     this.mouseDown = false;
     this.previousButtons = [];
+    this.pendingUiActions = [];
   };
 
   private readonly handleContextMenu = (event: Event): void => {
@@ -225,7 +258,9 @@ export class InputController {
         const wasPressed = this.previousButtons[index] === true;
         if (!wasPressed) {
           if (index === 0) this.pendingInteract = true;
-          if (index === 1) this.pendingCancel = true;
+          if (index === 1 || index === 9) this.pendingCancel = true;
+          const uiAction = uiActionForGamepadButton(index);
+          if (uiAction) this.pendingUiActions.push(uiAction);
         }
       }
     }
