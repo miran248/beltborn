@@ -1,3 +1,5 @@
+import type { StoryConfig } from './story';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -138,4 +140,5 @@ export interface GameConfig {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
   };
+  story: StoryConfig;
 }

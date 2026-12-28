@@ -8,8 +8,10 @@ import {
 import type { ScreenPoint } from '../render/gameRenderer';
 import type { UiNav } from '../input/inputController';
 
-export const KEYBOARD_HINT = 'WASD thrust · Mouse aim · LMB mine · E dock · K skills';
-export const GAMEPAD_HINT = 'LS thrust · RS aim · RT mine · A dock · Y skills';
+export const KEYBOARD_HINT =
+  'WASD thrust · Mouse aim · LMB mine · E dock · K skills · M log';
+export const GAMEPAD_HINT =
+  'LS thrust · RS aim · RT mine · A dock · X skills · Y log';
 
 export interface HudHandlers {
   onSellAll: () => void;
@@ -275,7 +277,7 @@ export class Hud {
     const gamepad = snapshot.activeDevice === 'gamepad';
     this.hint.textContent = gamepad ? GAMEPAD_HINT : KEYBOARD_HINT;
     this.dockPrompt.textContent = gamepad ? 'Press A to dock' : 'Press E to dock';
-    this.skillTreeButton.textContent = gamepad ? 'Skill tree (Y)' : 'Skill tree (K)';
+    this.skillTreeButton.textContent = gamepad ? 'Skill tree (X)' : 'Skill tree (K)';
     this.dockPrompt.classList.toggle(
       'hidden',
       !(snapshot.canDock && !snapshot.docked && !progression.skillTreeOpen),

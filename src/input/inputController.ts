@@ -284,7 +284,7 @@ export class InputController {
             this.pendingUiNav.confirm = true;
           }
           if (index === 1) this.pendingCancel = true;
-          if (index === 3) this.pendingSkillTree = true;
+          if (index === 2) this.pendingSkillTree = true;
           if (index === 12) this.pendingUiNav.up = true;
           if (index === 13) this.pendingUiNav.down = true;
           if (index === 14) this.pendingUiNav.left = true;

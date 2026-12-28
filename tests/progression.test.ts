@@ -523,6 +523,41 @@ describe('respec', () => {
   });
 });
 
+describe('progression and story integration', () => {
+  it('applies story rewards as credits scaled by contract rewards and XP through progression', () => {
+    const config = createDefaultConfig();
+    const sim = new Simulation(config);
+    sim.startStory();
+
+    const first = sim.recordStoryEvent({
+      type: 'mine',
+      oreTypeId: 'ore',
+      units: 6,
+    });
+    expect(first?.rewards).toEqual([{ credits: 40, xp: 30 }]);
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.credits).toBe(40);
+    expect(snapshot.progression.xp).toBe(30);
+    expect(snapshot.progression.level).toBe(1);
+
+    sim.awardXp(70); // 100 total: level 2, 1 skill point
+    expect(sim.buySkillNode('contract-broker')).toEqual({ ok: true });
+    expect(sim.getSnapshot().skillStats.contractRewardMultiplier).toBeCloseTo(1.1);
+
+    const second = sim.recordStoryEvent({
+      type: 'deliver',
+      itemId: 'ore',
+      units: 6,
+    });
+    expect(second?.rewards).toEqual([{ credits: 60, xp: 35 }]);
+    snapshot = sim.getSnapshot();
+    expect(snapshot.credits).toBe(40 + Math.round(60 * 1.1));
+    expect(snapshot.progression.xp).toBe(30 + 70 + 35);
+    expect(snapshot.progression.level).toBe(2);
+    expect(snapshot.progression.skillPoints).toBe(0);
+  });
+});
+
 describe('skill tree screen pause', () => {
   it('opens the skill tree anywhere, pauses the simulation and closes on cancel or toggle', () => {
     const config = openFlightConfig();
@@ -567,6 +602,26 @@ describe('skill tree screen pause', () => {
     expect(sim.getSnapshot().progression.skillTreeOpen).toBe(true);
     sim.tick(input({ skillTreePressed: true }), DT);
     expect(sim.getSnapshot().progression.skillTreeOpen).toBe(false);
+  });
+
+  it('pauses story transmissions while the skill tree is open', () => {
+    const config = openFlightConfig();
+    config.ship.spawn = { x: 400, y: 300 };
+    config.asteroids.slots = [];
+    const sim = new Simulation(config);
+    sim.startStory();
+    const firstText = sim.getSnapshot().story?.activeMessage?.text;
+    expect(firstText).toBeTruthy();
+    for (let i = 0; i < 200; i += 1) sim.tick(input(), DT);
+    expect(sim.getSnapshot().story?.activeMessage?.text).toBe(firstText);
+
+    sim.openSkillTree();
+    for (let i = 0; i < 600; i += 1) sim.tick(input(), DT);
+    expect(sim.getSnapshot().story?.activeMessage?.text).toBe(firstText);
+
+    sim.closeSkillTree();
+    for (let i = 0; i < 200; i += 1) sim.tick(input(), DT);
+    expect(sim.getSnapshot().story?.activeMessage?.text).not.toBe(firstText);
   });
 
   it('keeps the ship docked when the skill tree opens over the dock overlay', () => {
