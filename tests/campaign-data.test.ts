@@ -218,32 +218,31 @@ describe('campaign data model', () => {
     }
   });
 
-  it('defines 18 valid skill tree nodes with branch prerequisites and both old upgrades', () => {
-    expect(config.skillTree).toHaveLength(18);
+  it('defines 18 valid skill tree nodes across three branches with level prerequisites', () => {
+    const nodes = config.progression.nodes;
+    expect(nodes).toHaveLength(18);
     const branches = ['ship', 'tool', 'trade'] as const;
     for (const branch of branches) {
-      expect(config.skillTree.filter((node) => node.branch === branch)).toHaveLength(6);
+      expect(nodes.filter((node) => node.branch === branch)).toHaveLength(6);
     }
-    const ids = new Set(config.skillTree.map((node) => node.id));
+    const ids = new Set(nodes.map((node) => node.id));
     expect(ids.size).toBe(18);
-    const byId = new Map(config.skillTree.map((node) => [node.id, node]));
+    const byId = new Map(nodes.map((node) => [node.id, node]));
 
-    for (const node of config.skillTree) {
+    for (const node of nodes) {
       expect(branches).toContain(node.branch);
       expect(node.tier).toBeGreaterThanOrEqual(1);
       expect(node.tier).toBeLessThanOrEqual(3);
       expect(node.requiredLevel).toBeGreaterThanOrEqual(1);
       expect(node.maxRank).toBeGreaterThanOrEqual(1);
       expect(node.maxRank).toBeLessThanOrEqual(3);
-      expect(node.costPerRank).toBeGreaterThanOrEqual(1);
-      expect(node.effects.length).toBeGreaterThan(0);
+      expect(node.pointCostPerRank).toBeGreaterThanOrEqual(1);
+      expect(node.effect.length).toBeGreaterThan(0);
       if (node.tier === 1) {
-        expect(node.prerequisiteId).toBeNull();
+        expect(node.requires).toBeNull();
       } else {
-        expect(node.prerequisiteId).not.toBeNull();
-        const prerequisite = node.prerequisiteId
-          ? byId.get(node.prerequisiteId)
-          : undefined;
+        expect(node.requires).not.toBeNull();
+        const prerequisite = node.requires ? byId.get(node.requires) : undefined;
         expect(prerequisite).toBeDefined();
         expect(prerequisite?.branch).toBe(node.branch);
         expect(prerequisite?.tier).toBeLessThan(node.tier);
@@ -253,27 +252,30 @@ describe('campaign data model', () => {
     const expandedHold = byId.get('expanded-hold');
     expect(expandedHold?.branch).toBe('ship');
     expect(expandedHold?.name).toBe('Expanded hold');
-    expect(expandedHold?.maxRank).toBe(1);
-    expect(expandedHold?.effects).toContainEqual({ stat: 'cargoCapacity', add: 20 });
+    expect(expandedHold?.maxRank).toBe(2);
+    expect(expandedHold?.effect).toContainEqual({ stat: 'cargoCapacity', add: 20 });
 
     const laser = byId.get('improved-mining-laser');
     expect(laser?.branch).toBe('tool');
     expect(laser?.name).toBe('Improved mining laser');
-    expect(laser?.maxRank).toBe(1);
-    expect(laser?.effects).toContainEqual({ stat: 'miningRate', multiplier: 2 });
+    expect(laser?.maxRank).toBe(2);
+    expect(laser?.effect).toContainEqual({ stat: 'miningRate', add: 4 });
   });
 
   it('defines progression, hazards, story campaigns and audio defaults', () => {
-    expect(config.progression).toEqual({
-      xpThresholds: [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000],
-      startingLevel: 1,
+    expect(config.progression).toMatchObject({
+      xp: { missionComplete: 120, miningPerOre: 1, craftingPerItem: 5 },
+      xpThresholds: [0, 100, 250, 450, 700, 1000, 1350, 1750, 2200, 2700],
       skillPointsPerLevel: 1,
-      skillPointsAtStart: 0,
-      miningXpPerUnit: 1,
-      craftingXpPerRecipe: 5,
-      respecBaseCost: 100,
-      respecCostPerSpentPoint: 25,
+      startingSkillPoints: 0,
+      respec: { baseCost: 50, costPerPoint: 10 },
     });
+    expect(config.progression.branches.map((branch) => branch.id)).toEqual([
+      'ship',
+      'tool',
+      'trade',
+    ]);
+    expect(config.progression.nodes).toHaveLength(18);
     for (let i = 1; i < config.progression.xpThresholds.length; i += 1) {
       expect(config.progression.xpThresholds[i]).toBeGreaterThan(
         config.progression.xpThresholds[i - 1] as number,

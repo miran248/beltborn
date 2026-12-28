@@ -3,12 +3,26 @@ import type {
   DeviceKind,
   GameConfig,
   GateDef,
-  ProgressionState,
+  HullConfig,
   RunState,
   SaveStateSnapshot,
   SectorDef,
+  SkillStats,
   Vec2,
 } from './types';
+import {
+  checkSkillNodePurchase,
+  deriveSkillStats,
+  findSkillNode,
+  levelFromXp,
+  respecCost,
+  skillNodeStatuses,
+  spentSkillPoints,
+  totalSkillPoints,
+  unspentSkillPoints,
+  type SkillNodeStatus,
+  type SkillPurchaseResult,
+} from './progression';
 import {
   findGateInRange,
   gateDestination,
@@ -48,6 +62,7 @@ export interface TickInput {
   mine: boolean;
   interactPressed: boolean;
   cancelPressed: boolean;
+  skillTreePressed: boolean;
   activeDevice: DeviceKind;
 }
 
@@ -95,6 +110,20 @@ export interface StationSnapshot {
   y: number;
   radius: number;
   dockRadius: number;
+}
+
+export interface ProgressionSnapshot {
+  xp: number;
+  level: number;
+  xpIntoLevel: number;
+  xpForNextLevel: number | null;
+  skillPoints: number;
+  totalSkillPoints: number;
+  spentSkillPoints: number;
+  nodeRanks: Readonly<Record<string, number>>;
+  nodeStatus: Readonly<Record<string, SkillNodeStatus>>;
+  respecCost: number;
+  skillTreeOpen: boolean;
 }
 
 export interface HullSnapshot {
@@ -147,13 +176,6 @@ export interface RepairOptionSnapshot {
   reason: RepairFailure | null;
 }
 
-export interface ProgressionSnapshot {
-  xp: number;
-  level: number;
-  skillPoints: number;
-  nextLevelXp: number | null;
-}
-
 export interface SectorSnapshot {
   id: string;
   name: string;
@@ -204,8 +226,9 @@ export interface SimSnapshot {
   postGame: boolean;
   cargo: CargoSnapshot;
   credits: number;
-  ownedUpgrades: Readonly<Record<string, boolean>>;
   miningRate: number;
+  skillStats: SkillStats;
+  progression: ProgressionSnapshot;
   docked: boolean;
   canDock: boolean;
   beam: BeamSnapshot;
@@ -217,19 +240,23 @@ export interface SimSnapshot {
   lastTowCargoLost: Readonly<Record<string, number>>;
   refineOptions: readonly RefineOptionSnapshot[];
   repairOption: RepairOptionSnapshot;
-  progression: ProgressionSnapshot;
   objective: string | null;
   save: SaveStateSnapshot;
   story: StorySnapshot | null;
 }
 
-export type PurchaseFailure =
+export type XpAwardResult =
+  | { ok: true; xpGained: number; levelsGained: number; level: number }
+  | { ok: false; reason: 'invalid-amount' };
+
+export type RespecFailure =
   | 'not-docked'
-  | 'unknown-upgrade'
-  | 'already-owned'
+  | 'nothing-to-respec'
   | 'insufficient-credits';
 
-export type PurchaseResult = { ok: true } | { ok: false; reason: PurchaseFailure };
+export type RespecResult =
+  | { ok: true; refundedPoints: number; creditsSpent: number }
+  | { ok: false; reason: RespecFailure };
 
 export type SellResult =
   | { ok: true; units: number; creditsEarned: number }
@@ -276,10 +303,11 @@ export class Simulation {
     phaseOffset: number;
   }> = [];
   private cargo: Record<string, number> = {};
-  private cargoCapacity: number;
   private credits: number;
-  private ownedUpgrades: Record<string, boolean> = {};
-  private miningRate: number;
+  private xp = 0;
+  private nodeRanks: Record<string, number> = {};
+  private skillStats: SkillStats;
+  private skillTreeOpen = false;
   private docked = false;
   private hull: number;
   private towCount = 0;
@@ -297,26 +325,19 @@ export class Simulation {
   private miningProgress = 0;
   private miningTargetId: number | null = null;
   private story: StoryState | null = null;
-  private progression: ProgressionState;
+  private refineYieldCarry: Record<string, number> = {};
   private autoSaveRevision = 0;
   private lastAutoSaveTrigger: AutoSaveTrigger | null = null;
 
   constructor(config: GameConfig, initialState?: RunState) {
     this.config = config;
-    this.cargoCapacity = config.cargo.capacity;
     this.credits = config.economy.startingCredits;
-    this.miningRate = config.mining.baseRate;
-    this.hull = config.hull.max;
+    this.skillStats = deriveSkillStats(config, this.nodeRanks);
+    this.hull = this.skillStats.hullMax;
     this.chapter = config.startingChapter;
     this.currentSector = getSector(config, config.startSectorId);
     this.asteroids = this.buildAsteroids(this.currentSector);
     this.buildHazards(this.currentSector);
-    this.progression = {
-      xp: 0,
-      level: config.progression.startingLevel,
-      skillPoints: config.progression.skillPointsAtStart,
-      skillRanks: {},
-    };
     this.ship = {
       x: this.currentSector.spawn.x,
       y: this.currentSector.spawn.y,
@@ -397,20 +418,14 @@ export class Simulation {
     }
 
     this.cargo = { ...state.cargo };
-    this.cargoCapacity = state.cargoCapacity;
     this.credits = state.credits;
-    this.ownedUpgrades = { ...state.ownedUpgrades };
-    this.miningRate = state.miningRate;
-    this.progression = {
-      xp: state.progression.xp,
-      level: state.progression.level,
-      skillPoints: state.progression.skillPoints,
-      skillRanks: { ...state.progression.skillRanks },
-    };
-    this.hull = Math.max(
-      0,
-      Math.min(this.config.hull.max, state.hull.value),
-    );
+    this.xp = state.progression.xp;
+    this.nodeRanks = { ...state.progression.skillRanks };
+    this.refineYieldCarry = { ...state.refineYieldCarry };
+    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    this.skillTreeOpen = false;
+    const hullConfig = this.hullConfig();
+    this.hull = Math.max(0, Math.min(hullConfig.max, state.hull.value));
     this.towCount = state.towCount;
     this.lastTowCargoLost = { ...state.lastTowCargoLost };
     this.chapter = state.chapter;
@@ -442,6 +457,17 @@ export class Simulation {
 
   tick(input: TickInput, dt: number): void {
     this.activeDevice = input.activeDevice;
+
+    if (input.skillTreePressed) {
+      this.toggleSkillTree();
+      return;
+    }
+    if (this.skillTreeOpen) {
+      if (input.cancelPressed) {
+        this.closeSkillTree();
+      }
+      return;
+    }
 
     let interactConsumed = false;
     if (this.story?.hasBlockingDialogue() && input.interactPressed) {
@@ -505,10 +531,15 @@ export class Simulation {
     if (sale.units <= 0) {
       return { ok: false, reason: 'empty-cargo' };
     }
+    let creditsEarned = 0;
+    const priceMultiplier = this.skillStats.sellPriceMultiplier;
     for (const line of sale.lines) {
+      creditsEarned += Math.round(
+        line.count * line.pricePerUnit * priceMultiplier,
+      );
       this.cargo[line.itemId] = 0;
     }
-    this.credits += sale.creditsEarned;
+    this.credits += creditsEarned;
     for (const line of sale.lines) {
       this.recordStoryEvent({
         type: 'deliver',
@@ -516,7 +547,7 @@ export class Simulation {
         units: line.count,
       });
     }
-    return { ok: true, units: sale.units, creditsEarned: sale.creditsEarned };
+    return { ok: true, units: sale.units, creditsEarned };
   }
 
   refine(recipeId: string): RefineResult {
@@ -524,7 +555,7 @@ export class Simulation {
       docked: this.docked,
       cargo: this.cargo,
       credits: this.credits,
-      cargoCapacity: this.cargoCapacity,
+      cargoCapacity: this.skillStats.cargoCapacity,
     });
     if (!check.ok) {
       return { ok: false, reason: check.reason };
@@ -533,15 +564,25 @@ export class Simulation {
     for (const [id, count] of Object.entries(plan.consumed)) {
       this.cargo[id] = Math.max(0, (this.cargo[id] ?? 0) - count);
     }
+    const carried = this.refineYieldCarry[plan.outputId] ?? 0;
+    const exact =
+      plan.outputCount * this.skillStats.refineryYield + carried;
+    const granted = Math.floor(exact + 1e-9);
+    const space = this.skillStats.cargoCapacity - cargoUnits(this.cargo);
+    const added = Math.min(granted, space);
+    this.refineYieldCarry[plan.outputId] =
+      Math.max(0, exact - granted) + (granted - added);
     this.cargo[plan.outputId] =
-      (this.cargo[plan.outputId] ?? 0) + plan.outputCount;
+      (this.cargo[plan.outputId] ?? 0) + added;
     this.credits -= plan.creditFee;
+    this.awardCraftXp(added);
     return { ok: true };
   }
 
   repairHull(): RepairResult {
+    const hullConfig = this.hullConfig();
     const check = checkRepair(
-      this.config.hull,
+      hullConfig,
       this.hull,
       this.credits,
       this.docked,
@@ -550,35 +591,98 @@ export class Simulation {
       return { ok: false, reason: check.reason };
     }
     this.credits -= check.cost;
-    this.hull = this.config.hull.max;
+    this.hull = hullConfig.max;
     return { ok: true, repaired: check.repaired, cost: check.cost };
   }
 
-  buyUpgrade(id: string): PurchaseResult {
+  awardXp(amount: number): XpAwardResult {
+    if (!Number.isFinite(amount) || amount < 1) {
+      return { ok: false, reason: 'invalid-amount' };
+    }
+    const xpGained = Math.floor(amount);
+    const levelBefore = levelFromXp(this.config, this.xp).level;
+    this.xp += xpGained;
+    const levelAfter = levelFromXp(this.config, this.xp).level;
+    return {
+      ok: true,
+      xpGained,
+      levelsGained: levelAfter - levelBefore,
+      level: levelAfter,
+    };
+  }
+
+  awardCraftXp(items = 1): XpAwardResult {
+    if (!Number.isFinite(items) || items < 1) {
+      return { ok: false, reason: 'invalid-amount' };
+    }
+    return this.awardXp(
+      Math.floor(items) * this.config.progression.xp.craftingPerItem,
+    );
+  }
+
+  awardMissionXp(
+    amount = this.config.progression.xp.missionComplete,
+  ): XpAwardResult {
+    return this.awardXp(amount);
+  }
+
+  buySkillNode(nodeId: string): SkillPurchaseResult {
+    const node = findSkillNode(this.config, nodeId);
+    if (!node) {
+      return { ok: false, reason: 'unknown-node' };
+    }
+    const level = levelFromXp(this.config, this.xp).level;
+    const result = checkSkillNodePurchase(node, {
+      level,
+      skillPoints: unspentSkillPoints(this.config, level, this.nodeRanks),
+      nodeRanks: this.nodeRanks,
+    });
+    if (!result.ok) {
+      return result;
+    }
+    this.nodeRanks[node.id] = (this.nodeRanks[node.id] ?? 0) + 1;
+    this.refreshSkillStats();
+    return { ok: true };
+  }
+
+  respecSkillTree(): RespecResult {
     if (!this.docked) {
       return { ok: false, reason: 'not-docked' };
     }
-    const upgrade = this.config.upgrades.find((candidate) => candidate.id === id);
-    if (!upgrade) {
-      return { ok: false, reason: 'unknown-upgrade' };
+    const spent = spentSkillPoints(this.config, this.nodeRanks);
+    if (spent <= 0) {
+      return { ok: false, reason: 'nothing-to-respec' };
     }
-    if (this.ownedUpgrades[id] === true) {
-      return { ok: false, reason: 'already-owned' };
-    }
-    if (this.credits < upgrade.cost) {
+    const cost = respecCost(this.config, this.nodeRanks);
+    if (this.credits < cost) {
       return { ok: false, reason: 'insufficient-credits' };
     }
-    this.credits -= upgrade.cost;
-    this.ownedUpgrades[id] = true;
-    switch (upgrade.effect.stat) {
-      case 'cargoCapacity':
-        this.cargoCapacity += upgrade.effect.add ?? 0;
-        break;
-      case 'miningRate':
-        this.miningRate *= upgrade.effect.multiplier ?? 1;
-        break;
+    this.credits -= cost;
+    this.nodeRanks = {};
+    this.refreshSkillStats();
+    return { ok: true, refundedPoints: spent, creditsSpent: cost };
+  }
+
+  openSkillTree(): void {
+    if (this.skillTreeOpen) return;
+    this.skillTreeOpen = true;
+    this.clearBeam();
+    this.resetMiningProgress();
+  }
+
+  closeSkillTree(): void {
+    if (!this.skillTreeOpen) return;
+    this.skillTreeOpen = false;
+    this.clearBeam();
+    this.resetMiningProgress();
+  }
+
+  toggleSkillTree(): void {
+    if (this.skillTreeOpen) {
+      this.closeSkillTree();
+    } else {
+      this.openSkillTree();
     }
-    return { ok: true };
   }
 
   startStory(): void {
@@ -650,6 +754,8 @@ export class Simulation {
   }
 
   getRunState(): RunState {
+    const levelInfo = levelFromXp(this.config, this.xp);
+    const hullConfig = this.hullConfig();
     return {
       sectorId: this.currentSector.id,
       time: this.time,
@@ -668,17 +774,19 @@ export class Simulation {
         flashTimer: asteroid.flashTimer,
       })),
       cargo: { ...this.cargo },
-      cargoCapacity: this.cargoCapacity,
       credits: this.credits,
-      ownedUpgrades: { ...this.ownedUpgrades },
-      miningRate: this.miningRate,
       progression: {
-        xp: this.progression.xp,
-        level: this.progression.level,
-        skillPoints: this.progression.skillPoints,
-        skillRanks: { ...this.progression.skillRanks },
+        xp: this.xp,
+        level: levelInfo.level,
+        skillPoints: unspentSkillPoints(
+          this.config,
+          levelInfo.level,
+          this.nodeRanks,
+        ),
+        skillRanks: { ...this.nodeRanks },
       },
-      hull: { value: this.hull, max: this.config.hull.max },
+      refineYieldCarry: { ...this.refineYieldCarry },
+      hull: { value: this.hull, max: hullConfig.max },
       towCount: this.towCount,
       lastTowCargoLost: { ...this.lastTowCargoLost },
       rocks: this.rocks.map((rock) => ({
@@ -732,16 +840,20 @@ export class Simulation {
   }
 
   getSnapshot(): SimSnapshot {
+    const levelInfo = levelFromXp(this.config, this.xp);
+    const totalPoints = totalSkillPoints(this.config, levelInfo.level);
+    const spent = spentSkillPoints(this.config, this.nodeRanks);
     const sector = this.currentSector;
     const progress = this.progress();
     const storySnapshot = this.story ? this.story.getSnapshot() : null;
+    const hullConfig = this.hullConfig();
     const refineOptions: RefineOptionSnapshot[] = this.config.recipes.map(
       (recipe) => {
         const check = checkRefine(this.config, recipe.id, {
           docked: this.docked,
           cargo: this.cargo,
           credits: this.credits,
-          cargoCapacity: this.cargoCapacity,
+          cargoCapacity: this.skillStats.cargoCapacity,
         });
         return check.ok
           ? { recipeId: recipe.id, available: true, reason: null }
@@ -749,7 +861,7 @@ export class Simulation {
       },
     );
     const repairCheck = checkRepair(
-      this.config.hull,
+      hullConfig,
       this.hull,
       this.credits,
       this.docked,
@@ -758,7 +870,7 @@ export class Simulation {
       ? { available: true, cost: repairCheck.cost, reason: null }
       : {
           available: false,
-          cost: hullRepairCost(this.config.hull, this.hull),
+          cost: hullRepairCost(hullConfig, this.hull),
           reason: repairCheck.reason,
         };
     return {
@@ -796,18 +908,43 @@ export class Simulation {
       postGame: storySnapshot?.postGame ?? this.postGame,
       cargo: {
         used: this.cargoUsed(),
-        capacity: this.cargoCapacity,
+        capacity: this.skillStats.cargoCapacity,
         units: { ...this.cargo },
       },
       credits: this.credits,
-      ownedUpgrades: { ...this.ownedUpgrades },
-      miningRate: this.miningRate,
+      miningRate: this.skillStats.miningRate,
+      skillStats: { ...this.skillStats },
+      progression: {
+        xp: this.xp,
+        level: levelInfo.level,
+        xpIntoLevel: levelInfo.xpIntoLevel,
+        xpForNextLevel: levelInfo.xpForNextLevel,
+        skillPoints: unspentSkillPoints(
+          this.config,
+          levelInfo.level,
+          this.nodeRanks,
+        ),
+        totalSkillPoints: totalPoints,
+        spentSkillPoints: spent,
+        nodeRanks: { ...this.nodeRanks },
+        nodeStatus: skillNodeStatuses(this.config, {
+          level: levelInfo.level,
+          skillPoints: unspentSkillPoints(
+            this.config,
+            levelInfo.level,
+            this.nodeRanks,
+          ),
+          nodeRanks: this.nodeRanks,
+        }),
+        respecCost: respecCost(this.config, this.nodeRanks),
+        skillTreeOpen: this.skillTreeOpen,
+      },
       docked: this.docked,
       canDock: this.isInDockRange(),
       beam: { ...this.beam },
       aim: { ...this.aim },
       activeDevice: this.activeDevice,
-      hull: { value: this.hull, max: this.config.hull.max },
+      hull: { value: this.hull, max: hullConfig.max },
       hazards: {
         driftingRocks: this.rocks.map((rock) => ({
           id: rock.id,
@@ -832,13 +969,6 @@ export class Simulation {
       lastTowCargoLost: { ...this.lastTowCargoLost },
       refineOptions,
       repairOption,
-      progression: {
-        xp: this.progression.xp,
-        level: this.progression.level,
-        skillPoints: this.progression.skillPoints,
-        nextLevelXp:
-          this.config.progression.xpThresholds[this.progression.level - 1] ?? null,
-      },
       objective: this.currentObjective(storySnapshot),
       save: {
         revision: this.autoSaveRevision,
@@ -864,18 +994,13 @@ export class Simulation {
     return null;
   }
 
-  private addXp(amount: number): void {
-    if (amount <= 0) return;
-    this.progression.xp += amount;
-    let level = this.config.progression.startingLevel;
-    for (const threshold of this.config.progression.xpThresholds) {
-      if (this.progression.xp >= threshold) level += 1;
-      else break;
-    }
-    while (this.progression.level < level) {
-      this.progression.level += 1;
-      this.progression.skillPoints += this.config.progression.skillPointsPerLevel;
-    }
+  private hullConfig(): HullConfig {
+    return { ...this.config.hull, max: this.skillStats.hullMax };
+  }
+
+  private refreshSkillStats(): void {
+    this.skillStats = deriveSkillStats(this.config, this.nodeRanks);
+    this.hull = Math.min(this.hull, this.skillStats.hullMax);
   }
 
   private recordAutoSave(trigger: AutoSaveTrigger): void {
@@ -885,8 +1010,14 @@ export class Simulation {
 
   private applyStoryUpdate(update: StoryUpdate): void {
     for (const reward of update.rewards) {
-      this.credits += reward.credits;
-      this.addXp(reward.xp);
+      if (reward.credits > 0) {
+        this.credits += Math.round(
+          reward.credits * this.skillStats.contractRewardMultiplier,
+        );
+      }
+      if (reward.xp > 0) {
+        this.awardXp(reward.xp);
+      }
     }
     if (update.completedMissionIds.length > 0) {
       this.recordAutoSave('mission-complete');
@@ -1072,16 +1203,17 @@ export class Simulation {
       tx /= thrustLength;
       ty /= thrustLength;
     }
-    this.ship.vx += tx * this.config.ship.thrustAcceleration * dt;
-    this.ship.vy += ty * this.config.ship.thrustAcceleration * dt;
+    this.ship.vx += tx * this.skillStats.thrustAcceleration * dt;
+    this.ship.vy += ty * this.skillStats.thrustAcceleration * dt;
 
     const damping = Math.max(0, 1 - this.config.ship.drag * dt);
     this.ship.vx *= damping;
     this.ship.vy *= damping;
 
+    const maxSpeed = this.skillStats.maxSpeed;
     const speed = Math.hypot(this.ship.vx, this.ship.vy);
-    if (speed > this.config.ship.maxSpeed) {
-      const scale = this.config.ship.maxSpeed / speed;
+    if (speed > maxSpeed) {
+      const scale = maxSpeed / speed;
       this.ship.vx *= scale;
       this.ship.vy *= scale;
     }
@@ -1209,7 +1341,7 @@ export class Simulation {
     this.cargo = remaining;
     this.lastTowCargoLost = lost;
     this.towCount += 1;
-    this.hull = restoredHull(this.config.hull);
+    this.hull = restoredHull(this.hullConfig());
     this.enterSector(this.config.startSectorId);
     const station = this.currentSector.station;
     const dockLimit = Math.max(
@@ -1258,6 +1390,7 @@ export class Simulation {
     const startX = this.ship.x + facingX * this.ship.radius;
     const startY = this.ship.y + facingY * this.ship.radius;
     const target = this.findMiningTarget();
+    const miningRange = this.skillStats.miningRange;
 
     this.beam.active = true;
     this.beam.startX = startX;
@@ -1265,8 +1398,8 @@ export class Simulation {
 
     if (!target) {
       this.beam.targetId = null;
-      this.beam.endX = this.ship.x + facingX * this.config.mining.range;
-      this.beam.endY = this.ship.y + facingY * this.config.mining.range;
+      this.beam.endX = this.ship.x + facingX * miningRange;
+      this.beam.endY = this.ship.y + facingY * miningRange;
       this.resetMiningProgress();
       return;
     }
@@ -1289,13 +1422,13 @@ export class Simulation {
       this.miningProgress = 0;
     }
 
-    const space = this.cargoCapacity - this.cargoUsed();
+    const space = this.skillStats.cargoCapacity - this.cargoUsed();
     if (space <= 0 || target.integrity <= 0) {
       this.miningProgress = 0;
       return;
     }
 
-    this.miningProgress += this.miningRate * dt;
+    this.miningProgress += this.skillStats.miningRate * dt;
     const extract = Math.min(
       Math.floor(this.miningProgress + 1e-9),
       target.integrity,
@@ -1307,6 +1440,10 @@ export class Simulation {
     target.integrity -= extract;
     this.cargo[target.oreTypeId] = (this.cargo[target.oreTypeId] ?? 0) + extract;
     target.flashTimer = this.config.mining.flashDuration;
+    const miningXp = this.config.progression.xp.miningPerOre;
+    if (miningXp > 0) {
+      this.awardXp(extract * miningXp);
+    }
     this.recordStoryEvent({
       type: 'mine',
       oreTypeId: target.oreTypeId,
@@ -1323,7 +1460,8 @@ export class Simulation {
   }
 
   private findMiningTarget(): MutableAsteroid | null {
-    const halfArc = (this.config.mining.arcDegrees * Math.PI) / 360;
+    const halfArc = (this.skillStats.miningArcDegrees * Math.PI) / 360;
+    const miningRange = this.skillStats.miningRange;
     let best: MutableAsteroid | null = null;
     let bestDistance = Infinity;
 
@@ -1333,7 +1471,7 @@ export class Simulation {
       const dy = asteroid.y - this.ship.y;
       const distance = Math.hypot(dx, dy);
       const surfaceDistance = distance - asteroid.radius;
-      if (surfaceDistance > this.config.mining.range) continue;
+      if (surfaceDistance > miningRange) continue;
 
       if (distance > 1e-6) {
         const angle = Math.atan2(dy, dx);

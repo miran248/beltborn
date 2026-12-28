@@ -65,15 +65,22 @@ describe('versioned run state save round-trip', () => {
     expect(sim.getSnapshot().docked).toBe(true);
     expect(sim.sellAll()).toEqual({ ok: true, units: 10, creditsEarned: 50 });
     expect(sim.getSnapshot().story?.completedMissionIds).toEqual(['m01', 'm02']);
-    expect(sim.buyUpgrade('improved-mining-laser')).toEqual({ ok: true });
+    expect(sim.awardXp(120)).toEqual({
+      ok: true,
+      xpGained: 120,
+      levelsGained: 1,
+      level: 2,
+    });
+    expect(sim.buySkillNode('expanded-hold')).toEqual({ ok: true });
 
     const state = sim.getRunState();
-    state.progression = {
-      xp: 120,
+    expect(state.progression).toEqual({
+      xp: 195,
       level: 2,
-      skillPoints: 1,
+      skillPoints: 0,
       skillRanks: { 'expanded-hold': 1 },
-    };
+    });
+    state.refineYieldCarry = { 'refined-ingot': 0.5 };
     state.hull = { value: 70, max: 100 };
     state.cargo = { ...state.cargo, alloy: 2, 'refined-ingot': 1 };
     state.towCount = 1;
@@ -107,11 +114,11 @@ describe('versioned run state save round-trip', () => {
       angle: state.ship.angle,
     });
     expect(snapshot.cargo.used).toBe(3);
-    expect(snapshot.cargo.capacity).toBe(state.cargoCapacity);
+    expect(snapshot.cargo.capacity).toBe(40);
     expect(snapshot.cargo.units).toEqual(state.cargo);
     expect(snapshot.credits).toBe(state.credits);
-    expect(snapshot.ownedUpgrades).toEqual(state.ownedUpgrades);
-    expect(snapshot.miningRate).toBe(state.miningRate);
+    expect(snapshot.miningRate).toBe(4);
+    expect(snapshot.skillStats.cargoCapacity).toBe(40);
     for (const savedAsteroid of state.asteroids) {
       const restoredAsteroid = snapshot.asteroids.find(
         (asteroid) => asteroid.id === savedAsteroid.id,
@@ -123,11 +130,22 @@ describe('versioned run state save round-trip', () => {
         flashTimer: savedAsteroid.flashTimer,
       });
     }
-    expect(snapshot.progression).toEqual({
-      xp: 120,
+    expect(snapshot.progression).toMatchObject({
+      xp: 195,
       level: 2,
-      skillPoints: 1,
-      nextLevelXp: 250,
+      xpIntoLevel: 95,
+      xpForNextLevel: 150,
+      skillPoints: 0,
+      totalSkillPoints: 1,
+      spentSkillPoints: 1,
+      nodeRanks: { 'expanded-hold': 1 },
+      respecCost: 60,
+      skillTreeOpen: false,
+    });
+    expect(snapshot.progression.nodeStatus['expanded-hold']).toMatchObject({
+      rank: 1,
+      canBuy: false,
+      blockedReason: 'insufficient-points',
     });
     expect(snapshot.hull).toEqual({ value: 70, max: 100 });
     expect(snapshot.towCount).toBe(1);
@@ -144,6 +162,69 @@ describe('versioned run state save round-trip', () => {
     expect(snapshot.story?.missionLog.find((entry) => entry.id === 'm01')?.state).toBe(
       'completed',
     );
+  });
+
+  it('round-trips skill points, ranks, level, xp, respec cost and refinery yield carry', () => {
+    const config = campaignConfig();
+    config.economy.startingCredits = 100;
+    const sim = new Simulation(config);
+    sim.awardXp(250); // level 3, 2 skill points
+    expect(sim.buySkillNode('expanded-hold')).toEqual({ ok: true });
+    expect(sim.buySkillNode('refinery-tuning')).toEqual({ ok: true });
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+    const before = sim.getSnapshot();
+    expect(before.progression).toMatchObject({
+      xp: 250,
+      level: 3,
+      skillPoints: 0,
+      spentSkillPoints: 2,
+      respecCost: 70,
+      nodeRanks: { 'expanded-hold': 1, 'refinery-tuning': 1 },
+    });
+    // Spend a refinery run so fractional yield carry is populated by real play.
+    sim.undock();
+    mineUntil(sim, () => sim.getSnapshot().cargo.used >= 4);
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().docked).toBe(true);
+    expect(sim.refine('refined-ingot')).toEqual({ ok: true });
+    const state = sim.getRunState();
+    expect(state.progression).toEqual({
+      xp: state.progression.xp,
+      level: 3,
+      skillPoints: 0,
+      skillRanks: { 'expanded-hold': 1, 'refinery-tuning': 1 },
+    });
+
+    const raw = serializeRunState(state, '2026-12-28T12:00:00.000Z');
+    const result = deserializeRunState(raw, config);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.state).toEqual(state);
+
+    const restored = new Simulation(config, result.state);
+    expect(restored.getRunState()).toEqual(state);
+    const snapshot = restored.getSnapshot();
+    expect(snapshot.progression).toMatchObject({
+      xp: state.progression.xp,
+      level: 3,
+      skillPoints: 0,
+      spentSkillPoints: 2,
+      respecCost: 70,
+      nodeRanks: { 'expanded-hold': 1, 'refinery-tuning': 1 },
+    });
+    expect(snapshot.skillStats.cargoCapacity).toBe(40);
+    expect(snapshot.skillStats.refineryYield).toBeCloseTo(1.1);
+    expect(snapshot.cargo.capacity).toBe(40);
+    restored.tick(input({ interactPressed: true }), DT);
+    expect(restored.getSnapshot().docked).toBe(true);
+    expect(restored.respecSkillTree()).toEqual({ ok: true, refundedPoints: 2, creditsSpent: 70 });
+    expect(restored.getSnapshot().progression).toMatchObject({
+      skillPoints: 2,
+      spentSkillPoints: 0,
+      respecCost: 0,
+      nodeRanks: {},
+    });
   });
 
   it('round-trips sector travel, active-sector asteroid state and story mission progress', () => {
@@ -456,6 +537,100 @@ describe('versioned run state save round-trip', () => {
     expect(unknownSector.ok).toBe(false);
     if (!unknownSector.ok) expect(unknownSector.reason).toBe('invalid-state');
 
+    const progressionMismatch = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          progression: { ...state.progression, level: 5 },
+        },
+      }),
+      config,
+    );
+    expect(progressionMismatch.ok).toBe(false);
+    if (!progressionMismatch.ok) expect(progressionMismatch.reason).toBe('invalid-state');
+
+    const skillPointsMismatch = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          progression: { ...state.progression, skillPoints: 4 },
+        },
+      }),
+      config,
+    );
+    expect(skillPointsMismatch.ok).toBe(false);
+    if (!skillPointsMismatch.ok) {
+      expect(skillPointsMismatch.reason).toBe('invalid-state');
+    }
+
+    const unknownSkillNode = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          progression: {
+            xp: 120,
+            level: 2,
+            skillPoints: 0,
+            skillRanks: { 'no-such-node': 1 },
+          },
+        },
+      }),
+      config,
+    );
+    expect(unknownSkillNode.ok).toBe(false);
+    if (!unknownSkillNode.ok) expect(unknownSkillNode.reason).toBe('invalid-state');
+
+    const overMaxSkillRank = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          progression: {
+            xp: 300,
+            level: 3,
+            skillPoints: 1,
+            skillRanks: { 'expanded-hold': 99 },
+          },
+        },
+      }),
+      config,
+    );
+    expect(overMaxSkillRank.ok).toBe(false);
+    if (!overMaxSkillRank.ok) expect(overMaxSkillRank.reason).toBe('invalid-state');
+
+    const hullMaxMismatch = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, hull: { value: 70, max: 999 } },
+      }),
+      config,
+    );
+    expect(hullMaxMismatch.ok).toBe(false);
+    if (!hullMaxMismatch.ok) {
+      expect(hullMaxMismatch.reason).toBe('invalid-state');
+    }
+
+    const badRefineYieldCarry = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, refineYieldCarry: { 'refined-ingot': -1 } },
+      }),
+      config,
+    );
+    expect(badRefineYieldCarry.ok).toBe(false);
+    if (!badRefineYieldCarry.ok) {
+      expect(badRefineYieldCarry.reason).toBe('invalid-state');
+    }
+
     const nonFiniteRaw = serializeRunState(state, '2026-01-01T00:00:00.000Z').replace(
       /"credits":-?\d+(\.\d+)?/,
       '"credits":1e999',
@@ -540,7 +715,7 @@ describe('auto-save revision triggers', () => {
 
   it('feeds story mission rewards into progression XP and levels', () => {
     const config = createDefaultConfig();
-    config.progression.xpThresholds = [30, 60, 100];
+    config.progression.xpThresholds = [0, 30, 60, 100];
     const sim = new Simulation(config);
     sim.startStory();
     sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
@@ -548,14 +723,16 @@ describe('auto-save revision triggers', () => {
     expect(progression.xp).toBe(30);
     expect(progression.level).toBe(2);
     expect(progression.skillPoints).toBe(1);
-    expect(progression.nextLevelXp).toBe(60);
+    expect(progression.xpIntoLevel).toBe(0);
+    expect(progression.xpForNextLevel).toBe(30);
 
     sim.recordStoryEvent({ type: 'deliver', itemId: 'ore', units: 6 });
     progression = sim.getSnapshot().progression;
     expect(progression.xp).toBe(65);
     expect(progression.level).toBe(3);
     expect(progression.skillPoints).toBe(2);
-    expect(progression.nextLevelXp).toBe(100);
+    expect(progression.xpIntoLevel).toBe(5);
+    expect(progression.xpForNextLevel).toBe(40);
   });
 
   it('sells crafted goods in cargo at their configured prices while docked', () => {

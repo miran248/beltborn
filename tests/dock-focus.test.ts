@@ -44,7 +44,7 @@ function focusedIds(controls: TestControl[]): string[] {
     .map((item) => item.id);
 }
 
-const baseIds = ['sell-all', 'refine-ingot', 'repair-hull', 'upgrade-hold', 'undock'];
+const baseIds = ['sell-all', 'refine-ingot', 'repair-hull', 'skill-tree', 'undock'];
 const boardIds = ['order-side-a', 'order-generated-b'];
 
 describe('dock focus order', () => {
@@ -56,9 +56,9 @@ describe('dock focus order', () => {
       'sell-all',
       'refine-ingot',
       'repair-hull',
-      'upgrade-hold',
       'order-side-a',
       'order-generated-b',
+      'skill-tree',
       'undock',
     ]);
     expect(ordered[ordered.length - 1]?.id).toBe(DOCK_DEFAULT_FOCUS_ID);
@@ -119,7 +119,9 @@ describe('dock focus navigation over the order board', () => {
 
   it('lets Up/Down reach order board Accept controls and confirm clicks them', () => {
     const { controls, nav } = navWithBoard();
-    // From Undock, Up lands on the last order board control.
+    // From Undock, Up lands on the dock Skill tree control, then the last order board control.
+    nav.move(-1);
+    expect(focusedIds(controls)).toEqual(['skill-tree']);
     nav.move(-1);
     expect(focusedIds(controls)).toEqual(['order-generated-b']);
     nav.move(-1);
@@ -128,8 +130,10 @@ describe('dock focus navigation over the order board', () => {
     const accept = controls.find((item) => item.id === 'order-side-a');
     expect((accept?.fake.clicks)).toBe(1);
 
-    // Down from the order board returns to Undock and cycles back through the base controls.
+    // Down from the order board returns to Skill tree, Undock and back through the base controls.
     nav.focus('order-generated-b');
+    nav.move(1);
+    expect(focusedIds(controls)).toEqual(['skill-tree']);
     nav.move(1);
     expect(focusedIds(controls)).toEqual(['undock']);
     nav.move(1);
@@ -150,10 +154,12 @@ describe('dock focus navigation over the order board', () => {
     nav.reset(DOCK_DEFAULT_FOCUS_ID);
 
     nav.move(-1);
+    expect(focusedIds(controls)).toEqual(['skill-tree']);
+    nav.move(-1);
     expect(focusedIds(controls)).toEqual(['order-side-a']);
     // Disabled locked/accepted buttons are skipped in both directions.
     nav.move(-1);
-    expect(focusedIds(controls)).toEqual(['upgrade-hold']);
+    expect(focusedIds(controls)).toEqual(['repair-hull']);
     nav.move(1);
     expect(focusedIds(controls)).toEqual(['order-side-a']);
   });
@@ -163,6 +169,7 @@ describe('dock focus navigation over the order board', () => {
     const firstBoard = [control('order-side-a'), control('order-side-b')];
     const nav = new FocusNav(dockFocusOrder(base, firstBoard));
     nav.reset(DOCK_DEFAULT_FOCUS_ID);
+    nav.move(-1);
     nav.move(-1);
     nav.move(-1);
     expect(focusedIds(firstBoard)).toEqual(['order-side-a']);

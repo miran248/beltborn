@@ -40,7 +40,7 @@ export function findRecipe(config: GameConfig, id: string): RecipeDef | undefine
 }
 
 export function findSkillNode(config: GameConfig, id: string): SkillNodeDef | undefined {
-  return config.skillTree.find((node) => node.id === id);
+  return config.progression.nodes.find((node) => node.id === id);
 }
 
 export function findMission(config: GameConfig, id: string): MissionDef | undefined {

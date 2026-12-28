@@ -38,11 +38,13 @@ describe('UI input parity', () => {
     expect(uiActionsForKey('Space')).toEqual(['confirm']);
     expect(uiActionsForKey('Escape')).toEqual(['back']);
     expect(uiActionsForKey('KeyM')).toEqual(['toggle-log']);
+    expect(uiActionsForKey('KeyK')).toEqual(['toggle-skill-tree']);
     expect(uiActionsForKey('KeyE')).toEqual([]);
     expect(uiActionsForKey('ArrowUp', true)).toEqual([]);
     expect(uiActionsForKey('Enter', true)).toEqual([]);
     expect(uiActionsForKey('Escape', true)).toEqual([]);
     expect(uiActionsForKey('KeyM', true)).toEqual([]);
+    expect(uiActionsForKey('KeyK', true)).toEqual([]);
   });
 
   it('maps standard gamepad buttons to the same actions as the keyboard', () => {
@@ -54,6 +56,7 @@ describe('UI input parity', () => {
       ['Enter', GAMEPAD_BUTTONS.confirm, 'confirm'],
       ['Escape', GAMEPAD_BUTTONS.back, 'back'],
       ['KeyM', GAMEPAD_BUTTONS.log, 'toggle-log'],
+      ['KeyK', GAMEPAD_BUTTONS.skillTree, 'toggle-skill-tree'],
     ];
     for (const [key, button, action] of pairs) {
       expect(uiActionsForKey(key)).toEqual([action]);
@@ -62,6 +65,7 @@ describe('UI input parity', () => {
     expect(GAMEPAD_BUTTONS).toEqual({
       confirm: 0,
       back: 1,
+      skillTree: 2,
       log: 3,
       start: 9,
       dpadUp: 12,
@@ -70,8 +74,8 @@ describe('UI input parity', () => {
       dpadRight: 15,
     });
     expect(GAMEPAD_BUTTONS.log).toBe(3);
+    expect(GAMEPAD_BUTTONS.skillTree).toBe(2);
     expect(uiActionForGamepadButton(GAMEPAD_BUTTONS.start)).toBe('back');
-    expect(uiActionForGamepadButton(2)).toBeNull();
     expect(uiActionForGamepadButton(99)).toBeNull();
   });
 });

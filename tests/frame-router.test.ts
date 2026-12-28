@@ -26,6 +26,8 @@ describe('frame input routing: flight and shell', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
 
     const paused = route(flying, { uiActions: ['back'] });
@@ -35,6 +37,8 @@ describe('frame input routing: flight and shell', () => {
       shellEvents: [{ type: 'back' }],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
 
     expect(route(flying, { uiActions: ['up', 'confirm'], interactPressed: true })).toEqual({
@@ -43,6 +47,8 @@ describe('frame input routing: flight and shell', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 
@@ -81,6 +87,8 @@ describe('frame input routing: flight and shell', () => {
         shellEvents: [],
         dockActions: [],
         logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
 
       const withMenu = route({ screen, docked: false }, {
@@ -98,6 +106,8 @@ describe('frame input routing: flight and shell', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 });
@@ -115,6 +125,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
     expect(route(dockedDialogue, { uiActions: ['down', 'confirm'] })).toEqual({
       simInteract: true,
@@ -122,6 +134,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
     expect(route(dockedDialogue, { cancelPressed: true })).toEqual({
       simInteract: false,
@@ -129,6 +143,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 
@@ -144,6 +160,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
     expect(route(flyingDialogue, { uiActions: ['back'] })).toEqual({
       simInteract: false,
@@ -151,6 +169,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
     expect(route(flyingDialogue, { uiActions: ['confirm'] }).simInteract).toBe(true);
   });
@@ -168,6 +188,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: 'close',
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
     expect(route(flyingDialogueLog, { cancelPressed: true }).logAction).toBe('close');
     expect(route(flyingDialogueLog, { uiActions: ['toggle-log'] }).logAction).toBe('close');
@@ -177,6 +199,8 @@ describe('frame input routing: blocking story dialogue', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 });
@@ -190,6 +214,8 @@ describe('frame input routing: dock overlay parity', () => {
       shellEvents: [],
       dockActions: ['confirm'],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 
@@ -227,6 +253,8 @@ describe('frame input routing: dock overlay parity', () => {
       shellEvents: [],
       dockActions: [],
       logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
 
     const fromCancel = route(docked, { cancelPressed: true });
@@ -270,6 +298,8 @@ describe('frame input routing: mission log overlay', () => {
         shellEvents: [],
         dockActions: [],
         logAction: 'close',
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
     }
   });
@@ -292,6 +322,8 @@ describe('frame input routing: mission log overlay', () => {
         shellEvents: [],
         dockActions: [],
         logAction: 'close',
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
     }
   });
@@ -308,6 +340,8 @@ describe('frame input routing: mission log overlay', () => {
         shellEvents: [],
         dockActions: [],
         logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
       expect(route(state, { uiActions: ['up', 'down'] })).toEqual({
         simInteract: false,
@@ -315,6 +349,8 @@ describe('frame input routing: mission log overlay', () => {
         shellEvents: [],
         dockActions: [],
         logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
       expect(route(state, { uiActions: ['left', 'right'], interactPressed: true })).toEqual({
         simInteract: false,
@@ -322,6 +358,8 @@ describe('frame input routing: mission log overlay', () => {
         shellEvents: [],
         dockActions: [],
         logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
       });
     }
   });
@@ -338,6 +376,8 @@ describe('frame input routing: mission log overlay', () => {
       shellEvents: [],
       dockActions: [],
       logAction: 'toggle',
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
 
     const toggledDocked = route(docked, {
@@ -351,6 +391,8 @@ describe('frame input routing: mission log overlay', () => {
       shellEvents: [],
       dockActions: [],
       logAction: 'toggle',
+      skillTreeAction: null,
+      skillTreeActions: [],
     });
   });
 
@@ -387,5 +429,153 @@ describe('dock control hints', () => {
     expect(route(docked, { uiActions: ['confirm'] }).dockActions).toEqual(['confirm']);
     expect(route(docked, { uiActions: ['back'] }).simCancel).toBe(true);
     expect(route(docked, { cancelPressed: true }).simCancel).toBe(true);
+  });
+});
+
+describe('frame input routing: skill tree modal', () => {
+  it('opens the skill tree anywhere during play and swallows the rest of that frame', () => {
+    for (const state of [flying, docked] as FrameRouteState[]) {
+      const opened = route(state, {
+        uiActions: ['toggle-skill-tree', 'confirm', 'back'],
+        interactPressed: true,
+        cancelPressed: true,
+      });
+      expect(opened).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+        skillTreeAction: 'toggle',
+        skillTreeActions: [],
+      });
+    }
+  });
+
+  it('ignores the skill tree toggle on every non-playing screen', () => {
+    const screens = ['title', 'settings', 'paused', 'confirm-new-game'] as const;
+    for (const screen of screens) {
+      const result = route({ screen, docked: false }, {
+        uiActions: ['toggle-skill-tree'],
+      });
+      expect(result.skillTreeAction).toBeNull();
+      expect(result.skillTreeActions).toEqual([]);
+      expect(result.shellEvents).toEqual([]);
+    }
+  });
+
+  it('closes only the modal on Esc/B/toggle while flying, with no pause and no sim edges', () => {
+    const open: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      skillTreeOpen: true,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { uiActions: ['back'] as UiAction[], cancelPressed: true },
+      { cancelPressed: true },
+      { uiActions: ['toggle-skill-tree'] as UiAction[] },
+    ]) {
+      expect(route(open, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+        skillTreeAction: 'close',
+        skillTreeActions: [],
+      });
+    }
+  });
+
+  it('closes only the modal on Esc/B/toggle while docked, with no undock and no dock actions', () => {
+    const open: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      skillTreeOpen: true,
+    };
+    for (const input of [
+      { uiActions: ['back'] as UiAction[] },
+      { uiActions: ['back'] as UiAction[], cancelPressed: true },
+      { cancelPressed: true },
+      { uiActions: ['toggle-skill-tree'] as UiAction[] },
+    ]) {
+      expect(route(open, input)).toEqual({
+        simInteract: false,
+        simCancel: false,
+        shellEvents: [],
+        dockActions: [],
+        logAction: null,
+        skillTreeAction: 'close',
+        skillTreeActions: [],
+      });
+    }
+  });
+
+  it('routes arrows/d-pad and confirm to the skill tree grid and swallows everything else', () => {
+    const open: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      skillTreeOpen: true,
+    };
+    expect(route(open, { uiActions: ['up', 'right', 'confirm'] })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: ['up', 'right', 'confirm'],
+    });
+    expect(route(open, { uiActions: ['confirm', 'confirm'] }).skillTreeActions).toEqual([
+      'confirm',
+    ]);
+    expect(route(open, { uiActions: ['confirm'], interactPressed: true })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: ['confirm'],
+    });
+    expect(route(open, { uiActions: ['toggle-log'], interactPressed: true })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: null,
+      skillTreeAction: null,
+      skillTreeActions: [],
+    });
+  });
+
+  it('lets the skill tree open over a blocking dialogue and swallows dialogue interact', () => {
+    const dialogue: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      blockingDialogue: true,
+    };
+    expect(route(dialogue, { uiActions: ['toggle-skill-tree'], interactPressed: true })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+      logAction: null,
+      skillTreeAction: 'toggle',
+      skillTreeActions: [],
+    });
+  });
+
+  it('keeps routing unchanged when the skill tree is closed', () => {
+    const closed: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      skillTreeOpen: false,
+    };
+    expect(route(closed, { interactPressed: true }).simInteract).toBe(true);
+    expect(route({ ...closed, docked: true }, { uiActions: ['confirm'] }).dockActions).toEqual([
+      'confirm',
+    ]);
   });
 });

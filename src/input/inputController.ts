@@ -135,6 +135,9 @@ export class InputController {
       mine,
       interactPressed: this.pendingInteract,
       cancelPressed: this.pendingCancel,
+      // The skill tree toggle is routed through uiActions (`KeyK` / gamepad X)
+      // and the pure frame router, never latched here as a direct simulation edge.
+      skillTreePressed: false,
       activeDevice: this.activeDevice,
     };
   }

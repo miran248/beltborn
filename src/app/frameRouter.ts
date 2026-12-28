@@ -8,6 +8,8 @@ export interface FrameRouteState {
   blockingDialogue?: boolean;
   /** The mission log overlay is open on top of play. */
   missionLogOpen?: boolean;
+  /** The modal skill tree overlay is open on top of play. */
+  skillTreeOpen?: boolean;
 }
 
 export interface FrameRouteInput {
@@ -27,6 +29,10 @@ export interface FrameRouteResult {
   dockActions: UiAction[];
   /** Mission log overlay transition requested this frame. */
   logAction: 'toggle' | 'close' | null;
+  /** Skill tree modal transition requested this frame. */
+  skillTreeAction: 'toggle' | 'close' | null;
+  /** Skill tree navigation/confirm actions to apply to the HUD skill tree grid. */
+  skillTreeActions: UiAction[];
 }
 
 function shellEventForUiAction(action: UiAction): ShellEvent | null {
@@ -44,12 +50,15 @@ function shellEventForUiAction(action: UiAction): ShellEvent | null {
     case 'back':
       return { type: 'back' };
     case 'toggle-log':
+    case 'toggle-skill-tree':
       return null;
   }
 }
 
 function emptyRoute(
   logAction: 'toggle' | 'close' | null = null,
+  skillTreeAction: 'toggle' | 'close' | null = null,
+  skillTreeActions: UiAction[] = [],
 ): FrameRouteResult {
   return {
     simInteract: false,
@@ -57,15 +66,30 @@ function emptyRoute(
     shellEvents: [],
     dockActions: [],
     logAction,
+    skillTreeAction,
+    skillTreeActions,
   };
 }
+
+const SKILL_TREE_NAV_ACTIONS: readonly UiAction[] = [
+  'up',
+  'down',
+  'left',
+  'right',
+  'confirm',
+];
 
 /**
  * Pure frame-level input routing shared by keyboard+mouse and gamepad.
  *
  * - Non-playing screens: UI actions drive the shell and simulation edges are swallowed;
- *   the mission log toggle is ignored outside play.
- * - The mission log is the topmost play overlay: while it is open, toggle/back/cancel close
+ *   the mission log and skill tree toggles are ignored outside play.
+ * - The skill tree is the topmost play modal: it opens anywhere during play (`K` / gamepad
+ *   `X`) through `skillTreeAction` and swallows the rest of that frame; while it is open,
+ *   arrows/D-pad move selection, confirm (Enter/Space/A) activates, and toggle/back/cancel
+ *   close it via `skillTreeAction: 'close'` with every other input swallowed (no pause,
+ *   no undock, no dock menu, no dialogue advance).
+ * - The mission log is the next play overlay: while it is open, toggle/back/cancel close
  *   it via `logAction` and every other input is swallowed (no pause, no undock, no dock
  *   menu, no dialogue advance). While it is closed, toggle-log opens it and swallows the
  *   rest of that frame's routing.
@@ -91,15 +115,33 @@ export function routeFrameInput(
     return { ...emptyRoute(), shellEvents };
   }
 
+  const skillTreeOpen = state.skillTreeOpen === true;
   const missionLogOpen = state.missionLogOpen === true;
   const togglesLog = input.uiActions.includes('toggle-log');
+  const togglesSkillTree = input.uiActions.includes('toggle-skill-tree');
   const closesLog =
     togglesLog || input.uiActions.includes('back') || input.cancelPressed;
+  const closesSkillTree =
+    togglesSkillTree || input.uiActions.includes('back') || input.cancelPressed;
+
+  if (skillTreeOpen) {
+    if (closesSkillTree) return emptyRoute(null, 'close');
+    const skillTreeActions: UiAction[] = [];
+    for (const action of input.uiActions) {
+      if (!SKILL_TREE_NAV_ACTIONS.includes(action)) continue;
+      if (action === 'confirm' && skillTreeActions.includes('confirm')) {
+        continue;
+      }
+      skillTreeActions.push(action);
+    }
+    return emptyRoute(null, null, skillTreeActions);
+  }
 
   if (state.blockingDialogue) {
     if (missionLogOpen) {
       return emptyRoute(closesLog ? 'close' : null);
     }
+    if (togglesSkillTree) return emptyRoute(null, 'toggle');
     return {
       ...emptyRoute(),
       simInteract:
@@ -109,6 +151,10 @@ export function routeFrameInput(
 
   if (missionLogOpen) {
     return emptyRoute(closesLog ? 'close' : null);
+  }
+
+  if (togglesSkillTree) {
+    return emptyRoute(null, 'toggle');
   }
 
   if (togglesLog) {
@@ -136,6 +182,8 @@ export function routeFrameInput(
           break;
         case 'left':
         case 'right':
+        case 'toggle-log':
+        case 'toggle-skill-tree':
           break;
       }
     }

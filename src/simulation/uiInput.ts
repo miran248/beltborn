@@ -5,7 +5,8 @@ export type UiAction =
   | 'right'
   | 'confirm'
   | 'back'
-  | 'toggle-log';
+  | 'toggle-log'
+  | 'toggle-skill-tree';
 
 export function uiActionsForKey(code: string, repeat = false): UiAction[] {
   if (repeat) return [];
@@ -26,6 +27,8 @@ export function uiActionsForKey(code: string, repeat = false): UiAction[] {
       return ['back'];
     case 'KeyM':
       return ['toggle-log'];
+    case 'KeyK':
+      return ['toggle-skill-tree'];
     default:
       return [];
   }
@@ -34,6 +37,7 @@ export function uiActionsForKey(code: string, repeat = false): UiAction[] {
 export const GAMEPAD_BUTTONS = {
   confirm: 0,
   back: 1,
+  skillTree: 2,
   log: 3,
   start: 9,
   dpadUp: 12,
@@ -49,6 +53,8 @@ export function uiActionForGamepadButton(index: number): UiAction | null {
     case GAMEPAD_BUTTONS.back:
     case GAMEPAD_BUTTONS.start:
       return 'back';
+    case GAMEPAD_BUTTONS.skillTree:
+      return 'toggle-skill-tree';
     case GAMEPAD_BUTTONS.log:
       return 'toggle-log';
     case GAMEPAD_BUTTONS.dpadUp:

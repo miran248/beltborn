@@ -1,5 +1,11 @@
 import type { GameConfig, RunState, SaveStateSnapshot } from './types';
 import { StoryState, STORY_SAVE_VERSION, type StoryPhase } from './story';
+import {
+  deriveSkillStats,
+  findSkillNode,
+  levelFromXp,
+  unspentSkillPoints,
+} from './progression';
 
 export const SAVE_SCHEMA_VERSION = 1;
 
@@ -45,11 +51,6 @@ function isNonNegativeNumber(value: unknown): value is number {
 function isNumberRecord(value: unknown): value is Record<string, number> {
   if (!isRecord(value)) return false;
   return Object.values(value).every(isFiniteNumber);
-}
-
-function isBooleanRecord(value: unknown): value is Record<string, boolean> {
-  if (!isRecord(value)) return false;
-  return Object.values(value).every((entry) => typeof entry === 'boolean');
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -168,22 +169,65 @@ function runStateError(value: unknown, config?: GameConfig): string | null {
   }
 
   if (!isNumberRecord(value.cargo)) return 'cargo is invalid';
-  if (!isFiniteNumber(value.cargoCapacity)) return 'cargoCapacity is invalid';
   if (!isFiniteNumber(value.credits)) return 'credits is invalid';
-  if (!isBooleanRecord(value.ownedUpgrades)) return 'ownedUpgrades is invalid';
-  if (!isFiniteNumber(value.miningRate)) return 'miningRate is invalid';
 
   const progression = value.progression;
   if (!isRecord(progression)) return 'progression is invalid';
-  for (const key of ['xp', 'level', 'skillPoints'] as const) {
-    if (!isFiniteNumber(progression[key])) return `progression.${key} is invalid`;
+  if (!isNonNegativeNumber(progression.xp)) return 'progression.xp is invalid';
+  if (
+    !isNonNegativeNumber(progression.level) ||
+    !Number.isInteger(progression.level) ||
+    progression.level < 1
+  ) {
+    return 'progression.level is invalid';
+  }
+  if (
+    !isNonNegativeNumber(progression.skillPoints) ||
+    !Number.isInteger(progression.skillPoints)
+  ) {
+    return 'progression.skillPoints is invalid';
   }
   if (!isNumberRecord(progression.skillRanks)) return 'progression.skillRanks is invalid';
+  for (const [nodeId, rank] of Object.entries(progression.skillRanks)) {
+    if (!Number.isInteger(rank) || rank < 0) {
+      return `progression.skillRanks.${nodeId} is invalid`;
+    }
+  }
+  if (config) {
+    const levelInfo = levelFromXp(config, progression.xp);
+    if (progression.level !== levelInfo.level) {
+      return 'progression.level does not match xp';
+    }
+    if (
+      progression.skillPoints !==
+      unspentSkillPoints(config, levelInfo.level, progression.skillRanks)
+    ) {
+      return 'progression.skillPoints does not match ranks';
+    }
+    for (const [nodeId, rank] of Object.entries(progression.skillRanks)) {
+      const node = findSkillNode(config, nodeId);
+      if (!node) return `progression.skillRanks.${nodeId} is unknown`;
+      if (rank > node.maxRank) return `progression.skillRanks.${nodeId} exceeds max rank`;
+    }
+  }
+
+  if (!isRecord(value.refineYieldCarry)) return 'refineYieldCarry is invalid';
+  for (const [itemId, carry] of Object.entries(value.refineYieldCarry)) {
+    if (!isNonNegativeNumber(carry)) {
+      return `refineYieldCarry.${itemId} is invalid`;
+    }
+  }
 
   const hull = value.hull;
   if (!isRecord(hull)) return 'hull is invalid';
-  if (!isFiniteNumber(hull.value) || !isFiniteNumber(hull.max)) {
+  if (!isNonNegativeNumber(hull.value) || !isNonNegativeNumber(hull.max)) {
     return 'hull values are invalid';
+  }
+  if (config) {
+    const stats = deriveSkillStats(config, progression.skillRanks as Record<string, number>);
+    if (hull.max !== stats.hullMax) {
+      return 'hull.max does not match skill ranks';
+    }
   }
 
   if (!isNonNegativeNumber(value.towCount) || !Number.isInteger(value.towCount)) {

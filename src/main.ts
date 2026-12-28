@@ -33,15 +33,30 @@ let lastWrittenRevision = 0;
 let failedSaveRevision = -1;
 let saveRetryAfterMs = 0;
 
+const input = new InputController(config, canvas);
+
 const hud = new Hud(config, {
   onSellAll: () => {
     sim?.sellAll();
   },
-  onBuyUpgrade: (id) => {
-    sim?.buyUpgrade(id);
-  },
   onUndock: () => {
     sim?.undock();
+  },
+  onBuySkillNode: (id) => {
+    sim?.buySkillNode(id);
+  },
+  onRespec: () => {
+    sim?.respecSkillTree();
+  },
+  onOpenSkillTree: () => {
+    input.actionsConsumed();
+    input.consumeInteract();
+    sim?.openSkillTree();
+  },
+  onCloseSkillTree: () => {
+    input.actionsConsumed();
+    input.consumeInteract();
+    sim?.closeSkillTree();
   },
   onRefine: (recipeId) => {
     sim?.refine(recipeId);
@@ -65,8 +80,6 @@ const storyUi = new StoryUi({
   },
 });
 storyUi.setVisible(false);
-
-const input = new InputController(config, canvas);
 
 const defaultSettings = defaultSettingsFromConfig(config);
 const loadedSettings = store.loadSettings(defaultSettings);
@@ -165,12 +178,14 @@ function frame(now: number): void {
   const sampled = input.sample(pose, sim ? screenToWorld : dummyScreenToWorld);
   lastDevice = sampled.activeDevice;
   const missionLogOpen = storyUi.isLogOpen();
+  const skillTreeOpen = preSnapshot ? preSnapshot.progression.skillTreeOpen : false;
   const route = routeFrameInput(
     {
       screen: shellState.screen,
       docked: preDocked,
       blockingDialogue,
       missionLogOpen,
+      skillTreeOpen,
     },
     {
       uiActions: input.takeUiActions(),
@@ -184,9 +199,24 @@ function frame(now: number): void {
   } else if (route.logAction === 'close') {
     storyUi.setLogOpen(false);
   }
-  if (missionLogOpen || route.logAction !== null) {
-    // The log consumed or is swallowing this frame's edges: stop a cancel or
-    // interact latch from leaking into pause/undock on the next frame.
+  if (route.skillTreeAction === 'toggle') {
+    sim?.openSkillTree();
+  } else if (route.skillTreeAction === 'close') {
+    sim?.closeSkillTree();
+  }
+  if (skillTreeOpen && route.skillTreeActions.length > 0) {
+    for (const action of route.skillTreeActions) {
+      hud.handleSkillTreeAction(action);
+    }
+  }
+  if (
+    missionLogOpen ||
+    route.logAction !== null ||
+    skillTreeOpen ||
+    route.skillTreeAction !== null
+  ) {
+    // The log or skill tree consumed or is swallowing this frame's edges: stop a
+    // cancel or interact latch from leaking into pause/undock on the next frame.
     input.actionsConsumed();
     input.consumeInteract();
   }
@@ -196,7 +226,7 @@ function frame(now: number): void {
       handleShellEvent(event);
     }
     input.actionsConsumed();
-  } else if (preDocked && !blockingDialogue) {
+  } else if (preDocked && !blockingDialogue && !skillTreeOpen) {
     for (const action of route.dockActions) {
       hud.handleDockUiAction(action);
     }
@@ -218,7 +248,12 @@ function frame(now: number): void {
     let stepped = false;
     while (accumulator >= config.fixedTimestep) {
       const tickInput = stepped
-        ? { ...sampled, interactPressed: false, cancelPressed: false }
+        ? {
+            ...sampled,
+            interactPressed: false,
+            cancelPressed: false,
+            skillTreePressed: false,
+          }
         : {
             ...sampled,
             interactPressed: route.simInteract,

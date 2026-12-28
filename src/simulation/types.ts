@@ -7,9 +7,74 @@ export interface Vec2 {
 
 export type DeviceKind = 'keyboard' | 'gamepad';
 
-export type UpgradeKind = 'ship' | 'tool';
+export type SkillBranchId = 'ship' | 'tool' | 'trade';
 
-export type UpgradeStat = 'cargoCapacity' | 'miningRate';
+export type SkillStat =
+  | 'cargoCapacity'
+  | 'thrustAcceleration'
+  | 'maxSpeed'
+  | 'hullMax'
+  | 'miningRange'
+  | 'miningArcDegrees'
+  | 'miningRate'
+  | 'sellPriceMultiplier'
+  | 'refineryYield'
+  | 'contractRewardMultiplier';
+
+export interface SkillEffect {
+  stat: SkillStat;
+  add?: number;
+  multiplier?: number;
+}
+
+export interface SkillBranchDef {
+  id: SkillBranchId;
+  name: string;
+}
+
+export interface SkillNodeDef {
+  id: string;
+  branch: SkillBranchId;
+  name: string;
+  description: string;
+  tier: number;
+  requiredLevel: number;
+  maxRank: number;
+  requires: string | null;
+  pointCostPerRank: number;
+  effect: SkillEffect[];
+}
+
+export interface SkillStats {
+  cargoCapacity: number;
+  thrustAcceleration: number;
+  maxSpeed: number;
+  hullMax: number;
+  miningRange: number;
+  miningArcDegrees: number;
+  miningRate: number;
+  sellPriceMultiplier: number;
+  refineryYield: number;
+  contractRewardMultiplier: number;
+}
+
+export interface ProgressionConfig {
+  xp: {
+    missionComplete: number;
+    miningPerOre: number;
+    craftingPerItem: number;
+  };
+  /** Cumulative total XP needed for each level; index 0 is level 1 (0 XP). */
+  xpThresholds: number[];
+  skillPointsPerLevel: number;
+  startingSkillPoints: number;
+  respec: {
+    baseCost: number;
+    costPerPoint: number;
+  };
+  branches: SkillBranchDef[];
+  nodes: SkillNodeDef[];
+}
 
 export interface OreType {
   id: string;
@@ -87,56 +152,6 @@ export interface HullConfig {
   towRestoredHullFraction: number;
 }
 
-
-export type SkillBranch = 'ship' | 'tool' | 'trade';
-
-export type SkillStat =
-  | 'cargoCapacity'
-  | 'miningRate'
-  | 'miningRange'
-  | 'miningArcDegrees'
-  | 'thrustAcceleration'
-  | 'maxSpeed'
-  | 'dragMultiplier'
-  | 'hullMax'
-  | 'damageResistance'
-  | 'sellPriceMultiplier'
-  | 'refineYieldMultiplier'
-  | 'refineFeeMultiplier'
-  | 'contractRewardMultiplier';
-
-export interface SkillNodeEffect {
-  stat: SkillStat;
-  add?: number;
-  multiplier?: number;
-}
-
-export interface SkillNodeDef {
-  id: string;
-  branch: SkillBranch;
-  name: string;
-  description: string;
-  tier: number;
-  requiredLevel: number;
-  maxRank: number;
-  costPerRank: number;
-  prerequisiteId: string | null;
-  effects: SkillNodeEffect[];
-}
-
-export interface ProgressionConfig {
-  /** Cumulative total XP needed to reach level index + 2. */
-  xpThresholds: number[];
-  /** Level a fresh run starts at. */
-  startingLevel: number;
-  skillPointsPerLevel: number;
-  skillPointsAtStart: number;
-  miningXpPerUnit: number;
-  craftingXpPerRecipe: number;
-  respecBaseCost: number;
-  respecCostPerSpentPoint: number;
-}
-
 export interface ShipState {
   x: number;
   y: number;
@@ -179,11 +194,10 @@ export interface RunState {
   ship: ShipState;
   asteroids: AsteroidRunState[];
   cargo: Record<string, number>;
-  cargoCapacity: number;
   credits: number;
-  ownedUpgrades: Record<string, boolean>;
-  miningRate: number;
   progression: ProgressionState;
+  /** Fractional refinery yield carried per output item id. */
+  refineYieldCarry: Record<string, number>;
   hull: HullState;
   towCount: number;
   lastTowCargoLost: Record<string, number>;
@@ -199,19 +213,6 @@ export type AutoSaveTrigger = 'dock' | 'undock' | 'mission-complete';
 export interface SaveStateSnapshot {
   revision: number;
   lastTrigger: AutoSaveTrigger | null;
-}
-
-export interface UpgradeDef {
-  id: string;
-  kind: UpgradeKind;
-  name: string;
-  description: string;
-  cost: number;
-  effect: {
-    stat: UpgradeStat;
-    add?: number;
-    multiplier?: number;
-  };
 }
 
 export interface AsteroidSlot {
@@ -303,12 +304,10 @@ export interface GameConfig {
   oreTypes: OreType[];
   goods: CommodityDef[];
   recipes: RecipeDef[];
-  skillTree: SkillNodeDef[];
   progression: ProgressionConfig;
   economy: {
     startingCredits: number;
   };
-  upgrades: UpgradeDef[];
   hull: HullConfig;
   audio: {
     defaultMusicVolume: number;

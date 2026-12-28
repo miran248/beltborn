@@ -7,22 +7,28 @@ export interface DockFocusItem {
 /** Control id of the dock overlay's Undock button and default focus. */
 export const DOCK_DEFAULT_FOCUS_ID = 'undock';
 
+/** Control id of the dock overlay's Skill tree button. */
+export const DOCK_SKILL_TREE_FOCUS_ID = 'skill-tree';
+
 /**
  * Composes the dock overlay's focus order: the base dock controls with the order
- * board's Accept buttons inserted before Undock, matching DOM order.
+ * board's Accept buttons inserted where StoryUi appends them, before the dock
+ * actions (Skill tree, Undock), matching DOM order.
  */
 export function dockFocusOrder<T extends { id: string }>(
   base: readonly T[],
   orderBoard: readonly T[],
 ): T[] {
-  const undockIndex = base.findIndex(
-    (control) => control.id === DOCK_DEFAULT_FOCUS_ID,
+  const anchorIndex = base.findIndex(
+    (control) =>
+      control.id === DOCK_SKILL_TREE_FOCUS_ID ||
+      control.id === DOCK_DEFAULT_FOCUS_ID,
   );
-  if (undockIndex < 0) return [...base, ...orderBoard];
+  if (anchorIndex < 0) return [...base, ...orderBoard];
   return [
-    ...base.slice(0, undockIndex),
+    ...base.slice(0, anchorIndex),
     ...orderBoard,
-    ...base.slice(undockIndex),
+    ...base.slice(anchorIndex),
   ];
 }
 
