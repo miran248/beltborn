@@ -287,12 +287,14 @@ export class Hud {
       !(snapshot.docked && !progression.skillTreeOpen),
     );
 
+    const sellMultiplier = snapshot.skillStats.sellPriceMultiplier;
     this.sellDetail.textContent = this.config.oreTypes
       .map((oreType) => {
         const units = snapshot.cargo.units[oreType.id] ?? 0;
+        const total = Math.round(units * oreType.pricePerUnit * sellMultiplier);
         return (
           `${oreType.name}: ${units} units × ${oreType.pricePerUnit} credits ` +
-          `= ${units * oreType.pricePerUnit} credits`
+          `= ${total} credits`
         );
       })
       .join(' · ');
