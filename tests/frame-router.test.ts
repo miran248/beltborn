@@ -76,6 +76,51 @@ describe('frame input routing: flight and shell', () => {
   });
 });
 
+describe('frame input routing: blocking story dialogue', () => {
+  it('gives the interact edge to the simulation even while docked during the epilogue', () => {
+    const dockedDialogue: FrameRouteState = {
+      screen: 'playing',
+      docked: true,
+      blockingDialogue: true,
+    };
+    expect(route(dockedDialogue, { interactPressed: true, uiActions: ['confirm'] })).toEqual({
+      simInteract: true,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+    });
+    expect(route(dockedDialogue, { uiActions: ['down', 'confirm'] })).toEqual({
+      simInteract: false,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+    });
+    expect(route(dockedDialogue, { cancelPressed: true })).toEqual({
+      simInteract: false,
+      simCancel: true,
+      shellEvents: [],
+      dockActions: [],
+    });
+  });
+
+  it('passes interact and pause through while flying during a blocking dialogue', () => {
+    const flyingDialogue: FrameRouteState = {
+      screen: 'playing',
+      docked: false,
+      blockingDialogue: true,
+    };
+    expect(route(flyingDialogue, { interactPressed: true })).toEqual({
+      simInteract: true,
+      simCancel: false,
+      shellEvents: [],
+      dockActions: [],
+    });
+    expect(route(flyingDialogue, { uiActions: ['back'] }).shellEvents).toEqual([
+      { type: 'back' },
+    ]);
+  });
+});
+
 describe('frame input routing: dock overlay parity', () => {
   it('routes gamepad A (interact + confirm) to exactly one dock confirm and never to the simulation', () => {
     const result = route(docked, { uiActions: ['confirm'], interactPressed: true });

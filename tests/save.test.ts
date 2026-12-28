@@ -23,29 +23,20 @@ import {
   deserializeSettings,
   serializeSettings,
 } from '../src/app/settingsModel';
-import { input } from './helpers';
+import { homeSector, input, sectorById } from './helpers';
 
 const DT = 1 / 60;
 
 function campaignConfig() {
   const config = createDefaultConfig();
-  config.station = { ...config.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
-  config.ship.spawn = { x: 950, y: 600 };
-  config.asteroids.slots = [
+  config.story.timing.transmissionLineSeconds = 0.1;
+  const sector = homeSector(config);
+  sector.station = { ...sector.station, x: 1060, y: 600, radius: 55, dockRadius: 120 };
+  sector.spawn = { x: 950, y: 600 };
+  sector.asteroids.slots = [
     { id: 0, x: 790, y: 636, radius: 22 },
     { id: 1, x: 790, y: 564, radius: 22 },
     { id: 2, x: 765, y: 600, radius: 16 },
-  ];
-  config.missions.missions = [
-    {
-      id: 'mission-1',
-      chapter: 1,
-      order: 1,
-      title: 'First haul',
-      objective: { verb: 'mine', targetId: 'ore', amount: 10 },
-      rewards: { xp: 50, credits: 100 },
-      transmission: { speaker: 'Nine', text: 'Welcome back to Belt Station 9.' },
-    },
   ];
   return config;
 }
@@ -66,13 +57,15 @@ describe('versioned run state save round-trip', () => {
   it('serializes and restores the full run state into a new simulation', () => {
     const config = campaignConfig();
     const sim = new Simulation(config);
+    sim.startStory();
     mineUntil(sim, () => sim.getSnapshot().cargo.used >= 10);
     expect(sim.getSnapshot().cargo.used).toBe(10);
+    expect(sim.getSnapshot().story?.completedMissionIds).toEqual(['m01']);
     sim.tick(input({ interactPressed: true }), DT);
     expect(sim.getSnapshot().docked).toBe(true);
     expect(sim.sellAll()).toEqual({ ok: true, units: 10, creditsEarned: 50 });
+    expect(sim.getSnapshot().story?.completedMissionIds).toEqual(['m01', 'm02']);
     expect(sim.buyUpgrade('improved-mining-laser')).toEqual({ ok: true });
-    sim.notifyMissionCompleted('mission-1');
 
     const state = sim.getRunState();
     state.progression = {
@@ -82,15 +75,14 @@ describe('versioned run state save round-trip', () => {
       skillRanks: { 'expanded-hold': 1 },
     };
     state.hull = { current: 70, max: 100 };
-    state.missions = { ...state.missions, currentMissionId: 'mission-1' };
-    state.cargo = { ...state.cargo, alloy: 2 };
+    state.cargo = { ...state.cargo, alloy: 2, ingot: 1 };
 
     const raw = serializeRunState(state, '2026-12-28T12:00:00.000Z');
     const envelope = JSON.parse(raw) as Record<string, unknown>;
     expect(envelope.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect(envelope.savedAt).toBe('2026-12-28T12:00:00.000Z');
 
-    const result = deserializeRunState(raw);
+    const result = deserializeRunState(raw, config);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.message);
     expect(result.savedAt).toBe('2026-12-28T12:00:00.000Z');
@@ -99,7 +91,7 @@ describe('versioned run state save round-trip', () => {
     const restored = new Simulation(config, result.state);
     expect(restored.getRunState()).toEqual(state);
     const snapshot = restored.getSnapshot();
-    expect(snapshot.sectorId).toBe(state.sectorId);
+    expect(snapshot.sector.id).toBe(state.sectorId);
     expect(snapshot.time).toBe(state.time);
     expect(snapshot.ship).toMatchObject({
       x: state.ship.x,
@@ -108,7 +100,7 @@ describe('versioned run state save round-trip', () => {
       vy: state.ship.vy,
       angle: state.ship.angle,
     });
-    expect(snapshot.cargo.used).toBe(2);
+    expect(snapshot.cargo.used).toBe(3);
     expect(snapshot.cargo.capacity).toBe(state.cargoCapacity);
     expect(snapshot.cargo.units).toEqual(state.cargo);
     expect(snapshot.credits).toBe(state.credits);
@@ -132,8 +124,196 @@ describe('versioned run state save round-trip', () => {
       nextLevelXp: 250,
     });
     expect(snapshot.hull).toEqual({ current: 70, max: 100 });
-    expect(snapshot.objective).toBe('First haul');
+    expect(snapshot.objective).toBe('Deliver 2 refined ingots');
     expect(snapshot.save).toEqual({ revision: 0, lastTrigger: null });
+    expect(snapshot.story?.phase).toBe('story');
+    expect(snapshot.story?.activeMission?.id).toBe('m03');
+    expect(snapshot.story?.completedMissionIds).toEqual(['m01', 'm02']);
+    expect(snapshot.story?.missionLog.find((entry) => entry.id === 'm01')?.state).toBe(
+      'completed',
+    );
+  });
+
+  it('round-trips sector travel, active-sector asteroid state and story mission progress', () => {
+    const config = createDefaultConfig();
+    config.story.timing.transmissionLineSeconds = 0.1;
+    const home = homeSector(config);
+    const homeGate = home.gates.find((gate) => gate.destinationSectorId === 'inner-rim');
+    if (!homeGate) throw new Error('missing home gate');
+    home.spawn = { x: homeGate.x, y: homeGate.y };
+    const inner = sectorById(config, 'inner-rim');
+    inner.spawn = { x: 600, y: 625 };
+    inner.station = { ...inner.station, x: 1300, y: 625 };
+    inner.asteroids.slots = [{ id: 0, x: 460, y: 625, radius: 20 }];
+
+    const sim = new Simulation(config);
+    sim.startStory();
+    // Complete chapter 1 through the story seam so the inner rim gate unlocks.
+    sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
+    sim.recordStoryEvent({ type: 'deliver', itemId: 'ore', units: 6 });
+    sim.reportDelivery('ingot', 2);
+    sim.recordStoryEvent({ type: 'dock', stationId: 'belt-station' });
+    sim.reportDelivery('alloy', 1);
+    sim.reportScan('founders-plaque');
+    sim.recordStoryEvent({ type: 'dock', stationId: 'belt-station' });
+    expect(sim.getSnapshot().story?.completedChapterIds).toEqual(['chapter-1']);
+    expect(sim.getSnapshot().story?.unlockedGateIds).toEqual(['inner-rim']);
+
+    // Travel through the unlocked gate and mine part of the rimstone objective.
+    sim.tick(input({ interactPressed: true }), DT);
+    expect(sim.getSnapshot().sector.id).toBe('inner-rim');
+    const mining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 460, y: 625 },
+      mine: true,
+    });
+    for (let i = 0; i < 240; i += 1) {
+      if ((sim.getSnapshot().cargo.units.rimstone ?? 0) >= 3) break;
+      sim.tick(mining, DT);
+    }
+    const state = sim.getRunState();
+    expect(state.sectorId).toBe('inner-rim');
+    expect(state.story?.phase).toBe('story');
+    expect(state.story?.currentMissionIndex).toBe(5);
+    expect(state.story?.missionProgress['m06']?.['mine-rimstone']).toBe(3);
+    expect(state.asteroids[0]?.integrity).toBe(7);
+
+    const raw = serializeRunState(state, '2026-12-28T12:00:00.000Z');
+    const parsed = deserializeRunState(raw, config);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(parsed.message);
+    const restored = new Simulation(config, parsed.state);
+    expect(restored.getRunState()).toEqual(state);
+
+    const snapshot = restored.getSnapshot();
+    expect(snapshot.sector.id).toBe('inner-rim');
+    expect(snapshot.sector.oreTypeId).toBe('rimstone');
+    expect(snapshot.asteroids).toHaveLength(1);
+    expect(snapshot.asteroids[0]).toMatchObject({
+      oreTypeId: 'rimstone',
+      integrity: 7,
+      active: true,
+    });
+    expect(snapshot.cargo.units.rimstone).toBe(3);
+    expect(snapshot.story?.activeMission?.id).toBe('m06');
+    expect(snapshot.story?.activeMission?.objectives[0]).toMatchObject({
+      id: 'travel-inner-rim',
+      done: true,
+    });
+    expect(snapshot.story?.activeMission?.objectives[1]).toMatchObject({
+      id: 'mine-rimstone',
+      progress: 3,
+      amount: 8,
+      done: false,
+    });
+    expect(snapshot.story?.unlockedGateIds).toEqual(['inner-rim']);
+    expect(snapshot.gates.find((gate) => gate.destinationSectorId === 'home-belt')?.unlocked).toBe(
+      true,
+    );
+    expect(snapshot.objective).toBe('Mine 8 units of rimstone');
+
+    // The restored run keeps playing: mining advances the same objective.
+    const restoredMining = input({
+      aimDirection: { x: -1, y: 0 },
+      aimPoint: { x: 460, y: 625 },
+      mine: true,
+    });
+    for (let i = 0; i < 120; i += 1) {
+      if ((restored.getSnapshot().cargo.units.rimstone ?? 0) >= 5) break;
+      restored.tick(restoredMining, DT);
+    }
+    expect(restored.getSnapshot().cargo.units.rimstone).toBe(5);
+    expect(restored.getSnapshot().asteroids[0]?.integrity).toBe(5);
+  });
+
+  it('round-trips epilogue and post-game story flags', () => {
+    const config = createDefaultConfig();
+    config.story.timing.transmissionLineSeconds = 0.1;
+    const sim = new Simulation(config);
+    sim.startStory();
+    for (let step = 0; step < config.story.missions.length; step += 1) {
+      const mission = sim.getSnapshot().story?.activeMission;
+      if (!mission) throw new Error('mission ended early');
+      const definition = config.story.missions.find((entry) => entry.id === mission.id);
+      if (!definition) throw new Error('mission definition missing');
+      for (const objective of definition.objectives) {
+        const amount = objective.amount ?? 1;
+        switch (objective.verb) {
+          case 'mine':
+            sim.recordStoryEvent({
+              type: 'mine',
+              oreTypeId: objective.oreTypeId ?? 'ore',
+              units: amount,
+            });
+            break;
+          case 'deliver':
+            sim.recordStoryEvent({
+              type: 'deliver',
+              itemId: objective.itemId ?? 'ore',
+              units: amount,
+            });
+            break;
+          case 'dock':
+            sim.recordStoryEvent({
+              type: 'dock',
+              stationId: objective.stationId ?? 'belt-station',
+            });
+            break;
+          case 'travel':
+            sim.recordStoryEvent({
+              type: 'travel',
+              sectorId: objective.sectorId ?? 'inner-rim',
+            });
+            break;
+          case 'scan':
+            sim.recordStoryEvent({
+              type: 'scan',
+              targetId: objective.targetId ?? 'any',
+            });
+            break;
+        }
+      }
+    }
+    let snapshot = sim.getSnapshot();
+    expect(snapshot.story?.phase).toBe('epilogue');
+    const epilogueState = sim.getRunState();
+    const epilogueSave = deserializeRunState(
+      serializeRunState(epilogueState, '2026-12-28T12:00:00.000Z'),
+      config,
+    );
+    expect(epilogueSave.ok).toBe(true);
+    if (!epilogueSave.ok) throw new Error(epilogueSave.message);
+    const epilogueRestored = new Simulation(config, epilogueSave.state);
+    expect(epilogueRestored.getRunState()).toEqual(epilogueState);
+    expect(epilogueRestored.getSnapshot().story?.phase).toBe('epilogue');
+
+    // Drain transmissions and advance the epilogue dialogue to the post-game sandbox.
+    for (let guard = 0; guard < 4000; guard += 1) {
+      const message = epilogueRestored.getSnapshot().story?.activeMessage;
+      if (!message || message.kind !== 'transmission') break;
+      epilogueRestored.tick(input(), DT);
+    }
+    expect(epilogueRestored.getSnapshot().story?.blockingDialogue).toBe(true);
+    for (let guard = 0; guard < config.story.epilogue.length + 2; guard += 1) {
+      if (epilogueRestored.getSnapshot().story?.postGame) break;
+      epilogueRestored.tick(input({ interactPressed: true }), DT);
+    }
+    snapshot = epilogueRestored.getSnapshot();
+    expect(snapshot.story?.postGame).toBe(true);
+    const postState = epilogueRestored.getRunState();
+    const postSave = deserializeRunState(
+      serializeRunState(postState, '2026-12-28T12:00:00.000Z'),
+      config,
+    );
+    expect(postSave.ok).toBe(true);
+    if (!postSave.ok) throw new Error(postSave.message);
+    const postRestored = new Simulation(config, postSave.state);
+    expect(postRestored.getRunState()).toEqual(postState);
+    expect(postRestored.getSnapshot().story?.postGame).toBe(true);
+    expect(postRestored.getSnapshot().postGame).toBe(true);
+    expect(postRestored.getSnapshot().story?.generatedOrders).toHaveLength(
+      config.story.generatedOrders.boardSize,
+    );
   });
 
   it('fills fresh defaults for config asteroid slots missing from the saved state', () => {
@@ -146,7 +326,7 @@ describe('versioned run state save round-trip', () => {
     const missing = snapshot.asteroids.find((asteroid) => asteroid.id === 2);
     expect(missing).toMatchObject({
       active: true,
-      integrity: config.asteroids.orePerAsteroid,
+      integrity: sectorById(config, 'home-belt').asteroids.orePerAsteroid,
       respawnTimer: 0,
       flashTimer: 0,
     });
@@ -154,10 +334,13 @@ describe('versioned run state save round-trip', () => {
 
   it('rejects schema mismatches, invalid JSON and invalid state shapes', () => {
     const config = campaignConfig();
-    const state = new Simulation(config).getRunState();
+    const sim = new Simulation(config);
+    sim.startStory();
+    const state = sim.getRunState();
 
     const mismatch = deserializeRunState(
       JSON.stringify({ schemaVersion: 2, savedAt: '2026-01-01T00:00:00.000Z', state }),
+      config,
     );
     expect(mismatch.ok).toBe(false);
     if (!mismatch.ok) {
@@ -168,6 +351,7 @@ describe('versioned run state save round-trip', () => {
 
     const missingVersion = deserializeRunState(
       JSON.stringify({ savedAt: '2026-01-01T00:00:00.000Z', state }),
+      config,
     );
     expect(missingVersion.ok).toBe(false);
     if (!missingVersion.ok) {
@@ -211,6 +395,55 @@ describe('versioned run state save round-trip', () => {
     expect(missingHull.ok).toBe(false);
     if (!missingHull.ok) expect(missingHull.reason).toBe('invalid-state');
 
+    const missingStory = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, story: undefined },
+      }),
+    );
+    expect(missingStory.ok).toBe(false);
+    if (!missingStory.ok) expect(missingStory.reason).toBe('invalid-state');
+
+    const badStory = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          story: { ...(state.story as unknown as Record<string, unknown>), phase: 'nope' },
+        },
+      }),
+      config,
+    );
+    expect(badStory.ok).toBe(false);
+    if (!badStory.ok) expect(badStory.reason).toBe('invalid-state');
+
+    const storyOutOfRange = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: {
+          ...state,
+          story: { ...(state.story as unknown as Record<string, unknown>), currentMissionIndex: 99 },
+        },
+      }),
+      config,
+    );
+    expect(storyOutOfRange.ok).toBe(false);
+    if (!storyOutOfRange.ok) expect(storyOutOfRange.reason).toBe('invalid-state');
+
+    const unknownSector = deserializeRunState(
+      JSON.stringify({
+        schemaVersion: SAVE_SCHEMA_VERSION,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        state: { ...state, sectorId: 'missing-sector' },
+      }),
+      config,
+    );
+    expect(unknownSector.ok).toBe(false);
+    if (!unknownSector.ok) expect(unknownSector.reason).toBe('invalid-state');
+
     const nonFiniteRaw = serializeRunState(state, '2026-01-01T00:00:00.000Z').replace(
       /"credits":-?\d+(\.\d+)?/,
       '"credits":1e999',
@@ -231,9 +464,10 @@ describe('auto-save revision triggers', () => {
 
   it('bumps revision on dock, undock and mission completion only', () => {
     const config = createDefaultConfig();
-    config.station = { ...config.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
-    config.ship.spawn = { x: 900, y: 600 };
-    config.asteroids.slots = [{ id: 0, x: 1500, y: 300, radius: 40 }];
+    const sector = homeSector(config);
+    sector.station = { ...sector.station, x: 1000, y: 600, radius: 55, dockRadius: 120 };
+    sector.spawn = { x: 900, y: 600 };
+    sector.asteroids.slots = [{ id: 0, x: 1500, y: 300, radius: 40 }];
     const sim = new Simulation(config);
 
     expect(sim.getSnapshot().save).toEqual({ revision: 0, lastTrigger: null });
@@ -264,17 +498,22 @@ describe('auto-save revision triggers', () => {
     expect(sim.getSnapshot().docked).toBe(false);
     expect(sim.getSnapshot().save).toEqual({ revision: 6, lastTrigger: 'undock' });
 
-    sim.notifyMissionCompleted('mission-a');
+    // The merged story mission-completion path is the mission-complete trigger.
+    sim.startStory();
+    sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
+    expect(sim.getSnapshot().story?.completedMissionIds).toEqual(['m01']);
     expect(sim.getSnapshot().save).toEqual({
       revision: 7,
       lastTrigger: 'mission-complete',
     });
-    sim.notifyMissionCompleted('mission-a');
+    // Repeating the same event advances m02 (deliver), which is not complete yet.
+    sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
     expect(sim.getSnapshot().save).toEqual({
       revision: 7,
       lastTrigger: 'mission-complete',
     });
-    sim.notifyMissionCompleted('mission-b');
+    sim.recordStoryEvent({ type: 'deliver', itemId: 'ore', units: 6 });
+    expect(sim.getSnapshot().story?.completedMissionIds).toEqual(['m01', 'm02']);
     expect(sim.getSnapshot().save).toEqual({
       revision: 8,
       lastTrigger: 'mission-complete',
@@ -287,10 +526,30 @@ describe('auto-save revision triggers', () => {
     });
   });
 
+  it('feeds story mission rewards into progression XP and levels', () => {
+    const config = createDefaultConfig();
+    config.progression.xpThresholds = [30, 60, 100];
+    const sim = new Simulation(config);
+    sim.startStory();
+    sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
+    let progression = sim.getSnapshot().progression;
+    expect(progression.xp).toBe(30);
+    expect(progression.level).toBe(2);
+    expect(progression.skillPoints).toBe(1);
+    expect(progression.nextLevelXp).toBe(60);
+
+    sim.recordStoryEvent({ type: 'deliver', itemId: 'ore', units: 6 });
+    progression = sim.getSnapshot().progression;
+    expect(progression.xp).toBe(65);
+    expect(progression.level).toBe(3);
+    expect(progression.skillPoints).toBe(2);
+    expect(progression.nextLevelXp).toBe(100);
+  });
+
   it('sells crafted goods in cargo at their configured prices while docked', () => {
     const config = campaignConfig();
     const state = new Simulation(config).getRunState();
-    state.cargo = { alloy: 2, 'refined-ingot': 1 };
+    state.cargo = { alloy: 2, ingot: 1 };
     const sim = new Simulation(config, state);
     sim.tick(input({ interactPressed: true }), DT);
     expect(sim.getSnapshot().docked).toBe(true);
@@ -304,11 +563,11 @@ describe('auto-save revision triggers', () => {
 describe('SaveStore and settings adapter', () => {
   it('reports empty, writes, loads and clears a save in storage', () => {
     const storage = createMemoryStorage();
-    const store = new SaveStore(storage);
+    const config = campaignConfig();
+    const store = new SaveStore(storage, config);
     expect(store.loadSave()).toEqual({ status: 'empty' });
     expect(store.hasSave()).toBe(false);
 
-    const config = campaignConfig();
     const state = new Simulation(config).getRunState();
     expect(store.writeSave(state, '2026-12-28T12:00:00.000Z')).toBe(true);
     expect(store.hasSave()).toBe(true);
@@ -324,6 +583,25 @@ describe('SaveStore and settings adapter', () => {
     store.clearSave();
     expect(store.hasSave()).toBe(false);
     expect(store.loadSave()).toEqual({ status: 'empty' });
+  });
+
+  it('round-trips a started story run through SaveStore', () => {
+    const storage = createMemoryStorage();
+    const config = campaignConfig();
+    const store = new SaveStore(storage, config);
+    const sim = new Simulation(config);
+    sim.startStory();
+    sim.recordStoryEvent({ type: 'mine', oreTypeId: 'ore', units: 6 });
+    const state = sim.getRunState();
+    expect(store.writeSave(state, '2026-12-28T12:00:00.000Z')).toBe(true);
+    const loaded = store.loadSave();
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') {
+      expect(loaded.state).toEqual(state);
+      const restored = new Simulation(config, loaded.state);
+      expect(restored.getSnapshot().story?.completedMissionIds).toEqual(['m01']);
+      expect(restored.getSnapshot().story?.activeMission?.id).toBe('m02');
+    }
   });
 
   it('falls back to in-memory storage when browser storage is unavailable', () => {
@@ -343,8 +621,9 @@ describe('SaveStore and settings adapter', () => {
 
   it('discards incompatible and corrupt saves with a message and removes the key', () => {
     const storage = createMemoryStorage();
-    const store = new SaveStore(storage);
-    const state = new Simulation(campaignConfig()).getRunState();
+    const config = campaignConfig();
+    const store = new SaveStore(storage, config);
+    const state = new Simulation(config).getRunState();
 
     storage.setItem(
       SAVE_STORAGE_KEY,

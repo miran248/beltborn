@@ -3,6 +3,7 @@ import { defaultConfig } from './config';
 import { Simulation } from './simulation/simulation';
 import { GameRenderer } from './render/gameRenderer';
 import { Hud } from './ui/hud';
+import { StoryUi } from './ui/storyUi';
 import { InputController } from './input/inputController';
 import { ShellUi } from './ui/shellUi';
 import { SaveStore, createBrowserStorage } from './app/saveStore';
@@ -25,7 +26,7 @@ if (!(canvas instanceof HTMLCanvasElement)) {
 
 const config = defaultConfig;
 const renderer = new GameRenderer(canvas, config);
-const store = new SaveStore(createBrowserStorage());
+const store = new SaveStore(createBrowserStorage(), config);
 
 let sim: Simulation | null = null;
 let lastWrittenRevision = 0;
@@ -41,6 +42,21 @@ const hud = new Hud(config, {
     sim?.undock();
   },
 });
+
+// StoryUi appends the order board into the dock panel built by Hud, so it is
+// constructed after Hud and before the first frame.
+const storyUi = new StoryUi({
+  onAdvanceDialogue: () => {
+    sim?.advanceStoryDialogue();
+  },
+  onAcceptSideOrder: (id) => {
+    sim?.acceptSideOrder(id);
+  },
+  onAcceptGeneratedOrder: (id) => {
+    sim?.acceptGeneratedOrder(id);
+  },
+});
+storyUi.setVisible(false);
 
 const input = new InputController(config, canvas);
 
@@ -81,6 +97,7 @@ function applyShellEffect(effect: ShellEffect): void {
       // only on the next dock, undock or mission completion.
       store.clearSave();
       sim = new Simulation(config);
+      sim.startStory();
       lastWrittenRevision = 0;
       input.actionsConsumed();
       shellState = {
@@ -135,11 +152,12 @@ function frame(now: number): void {
 
   const preSnapshot = sim ? sim.getSnapshot() : null;
   const preDocked = preSnapshot ? preSnapshot.docked : false;
+  const blockingDialogue = preSnapshot ? preSnapshot.story?.blockingDialogue === true : false;
   const pose = preSnapshot ? preSnapshot.ship : { x: 0, y: 0, angle: 0 };
   const sampled = input.sample(pose, sim ? screenToWorld : dummyScreenToWorld);
   lastDevice = sampled.activeDevice;
   const route = routeFrameInput(
-    { screen: shellState.screen, docked: preDocked },
+    { screen: shellState.screen, docked: preDocked, blockingDialogue },
     {
       uiActions: input.takeUiActions(),
       interactPressed: sampled.interactPressed,
@@ -152,7 +170,7 @@ function frame(now: number): void {
       handleShellEvent(event);
     }
     input.actionsConsumed();
-  } else if (preDocked) {
+  } else if (preDocked && !blockingDialogue) {
     for (const action of route.dockActions) {
       hud.handleDockUiAction(action);
     }
@@ -204,15 +222,21 @@ function frame(now: number): void {
     }
   }
 
+  const playing = shellState.screen === 'playing';
   if (snapshot) {
     renderer.render(snapshot);
-    hud.setVisible(shellState.screen === 'playing');
+    hud.setVisible(playing);
     hud.update(snapshot);
+    storyUi.setVisible(playing);
+    if (playing) {
+      storyUi.update(snapshot);
+    }
     hud.updateStationLabel(
       renderer.projectToScreen(snapshot.station.x, snapshot.station.y),
     );
   } else {
     hud.setVisible(false);
+    storyUi.setVisible(false);
   }
 
   shellUi.update(shellState, lastDevice);

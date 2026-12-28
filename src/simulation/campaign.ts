@@ -2,12 +2,12 @@ import type {
   CraftedGoodDef,
   GameConfig,
   GateDef,
-  MissionDef,
   OreType,
   RecipeDef,
   SectorDef,
   SkillNodeDef,
 } from './types';
+import type { MissionDef } from './story';
 
 export type CargoItemDef = OreType | CraftedGoodDef;
 
@@ -44,7 +44,7 @@ export function findSkillNode(config: GameConfig, id: string): SkillNodeDef | un
 }
 
 export function findMission(config: GameConfig, id: string): MissionDef | undefined {
-  return config.missions.missions.find((mission) => mission.id === id);
+  return config.story.missions.find((mission) => mission.id === id);
 }
 
 export function findSector(config: GameConfig, id: string): SectorDef | undefined {

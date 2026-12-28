@@ -1,4 +1,4 @@
-import type { RunState } from '../simulation/types';
+import type { GameConfig, RunState } from '../simulation/types';
 import { deserializeRunState, serializeRunState } from '../simulation/save';
 import {
   deserializeSettings,
@@ -57,7 +57,10 @@ export type LoadSaveResult =
   | { status: 'discarded'; message: string };
 
 export class SaveStore {
-  constructor(private readonly storage: StorageLike) {}
+  constructor(
+    private readonly storage: StorageLike,
+    private readonly config?: GameConfig,
+  ) {}
 
   loadSave(): LoadSaveResult {
     let raw: string | null;
@@ -72,7 +75,7 @@ export class SaveStore {
     }
     if (raw === null) return { status: 'empty' };
 
-    const result = deserializeRunState(raw);
+    const result = deserializeRunState(raw, this.config);
     if (result.ok) {
       return { status: 'loaded', state: result.state, savedAt: result.savedAt };
     }

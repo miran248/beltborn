@@ -4,6 +4,8 @@ import type { UiAction } from '../simulation/uiInput';
 export interface FrameRouteState {
   screen: ShellScreen;
   docked: boolean;
+  /** A blocking story dialogue (the epilogue) owns the interact edge. */
+  blockingDialogue?: boolean;
 }
 
 export interface FrameRouteInput {
@@ -48,6 +50,8 @@ function shellEventForUiAction(action: UiAction): ShellEvent {
  *   focus, confirm (Enter/Space/A or the interact key E) activates the focused control,
  *   and back (Esc/B/Start) cancels out of the dock through the simulation's cancel path.
  *   The interact edge never reaches the simulation while docked.
+ * - Playing with a blocking story dialogue: interact advances the dialogue through the
+ *   simulation even while docked, and the dock overlay does not consume it as confirm.
  * - Playing in flight: back opens the pause screen and interact reaches the simulation.
  */
 export function routeFrameInput(
@@ -59,6 +63,18 @@ export function routeFrameInput(
       simInteract: false,
       simCancel: false,
       shellEvents: input.uiActions.map(shellEventForUiAction),
+      dockActions: [],
+    };
+  }
+
+  if (state.blockingDialogue) {
+    return {
+      simInteract: input.interactPressed,
+      simCancel: input.cancelPressed,
+      shellEvents:
+        !state.docked && input.uiActions.includes('back')
+          ? [{ type: 'back' }]
+          : [],
       dockActions: [],
     };
   }

@@ -1,4 +1,5 @@
-import type { RunState, SaveStateSnapshot } from './types';
+import type { GameConfig, RunState, SaveStateSnapshot } from './types';
+import { StoryState, STORY_SAVE_VERSION, type StoryPhase } from './story';
 
 export const SAVE_SCHEMA_VERSION = 1;
 
@@ -37,6 +38,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+function isNonNegativeNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0;
+}
+
 function isNumberRecord(value: unknown): value is Record<string, number> {
   if (!isRecord(value)) return false;
   return Object.values(value).every(isFiniteNumber);
@@ -47,11 +52,102 @@ function isBooleanRecord(value: unknown): value is Record<string, boolean> {
   return Object.values(value).every((entry) => typeof entry === 'boolean');
 }
 
-function runStateError(value: unknown): string | null {
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
+const STORY_PHASES: readonly StoryPhase[] = ['story', 'epilogue', 'post-game'];
+
+function storyStateError(raw: unknown): string | null {
+  if (!isRecord(raw)) return 'story is not an object';
+  if (raw.schemaVersion !== STORY_SAVE_VERSION) return 'story.schemaVersion is invalid';
+  if (!STORY_PHASES.includes(raw.phase as StoryPhase)) return 'story.phase is invalid';
+  if (
+    !isFiniteNumber(raw.currentMissionIndex) ||
+    !Number.isInteger(raw.currentMissionIndex) ||
+    raw.currentMissionIndex < 0
+  ) {
+    return 'story.currentMissionIndex is invalid';
+  }
+  if (!isStringArray(raw.completedMissionIds)) {
+    return 'story.completedMissionIds is invalid';
+  }
+  if (!isStringArray(raw.completedChapterIds)) {
+    return 'story.completedChapterIds is invalid';
+  }
+
+  if (!isRecord(raw.missionProgress)) return 'story.missionProgress is invalid';
+  for (const [missionId, objectives] of Object.entries(raw.missionProgress)) {
+    if (!isRecord(objectives)) {
+      return `story.missionProgress.${missionId} is invalid`;
+    }
+    for (const [objectiveId, value] of Object.entries(objectives)) {
+      if (!isNonNegativeNumber(value)) {
+        return `story.missionProgress.${missionId}.${objectiveId} is invalid`;
+      }
+    }
+  }
+
+  if (!isRecord(raw.sideOrders)) return 'story.sideOrders is invalid';
+  for (const [id, state] of Object.entries(raw.sideOrders)) {
+    if (!isRecord(state)) return `story.sideOrders.${id} is invalid`;
+    if (
+      typeof state.accepted !== 'boolean' ||
+      !isNonNegativeNumber(state.progress) ||
+      !isNonNegativeNumber(state.completedCount)
+    ) {
+      return `story.sideOrders.${id} is invalid`;
+    }
+  }
+
+  if (!Array.isArray(raw.generatedOrders)) return 'story.generatedOrders is invalid';
+  for (const order of raw.generatedOrders) {
+    if (!isRecord(order)) return 'story.generatedOrders entry is invalid';
+    if (
+      typeof order.id !== 'string' ||
+      (order.verb !== 'mine' && order.verb !== 'deliver') ||
+      typeof order.itemId !== 'string' ||
+      !isNonNegativeNumber(order.amount) ||
+      !isFiniteNumber(order.rewardCredits) ||
+      !isFiniteNumber(order.rewardXp) ||
+      typeof order.accepted !== 'boolean' ||
+      !isNonNegativeNumber(order.progress)
+    ) {
+      return 'story.generatedOrders entry is invalid';
+    }
+  }
+
+  if (!isNonNegativeNumber(raw.generatedCounter)) {
+    return 'story.generatedCounter is invalid';
+  }
+
+  if (!Array.isArray(raw.messages)) return 'story.messages is invalid';
+  for (const message of raw.messages) {
+    if (!isRecord(message)) return 'story.messages entry is invalid';
+    if (
+      (message.kind !== 'transmission' && message.kind !== 'dialogue') ||
+      typeof message.speaker !== 'string' ||
+      typeof message.text !== 'string' ||
+      !isFiniteNumber(message.duration) ||
+      !isFiniteNumber(message.remaining)
+    ) {
+      return 'story.messages entry is invalid';
+    }
+  }
+
+  if (!isFiniteNumber(raw.xpEarned)) return 'story.xpEarned is invalid';
+  if (!isFiniteNumber(raw.creditsEarned)) return 'story.creditsEarned is invalid';
+  return null;
+}
+
+function runStateError(value: unknown, config?: GameConfig): string | null {
   if (!isRecord(value)) return 'state is not an object';
 
   if (typeof value.sectorId !== 'string' || value.sectorId.length === 0) {
     return 'sectorId is invalid';
+  }
+  if (config && !config.sectors.some((sector) => sector.id === value.sectorId)) {
+    return 'sectorId is unknown';
   }
   if (!isFiniteNumber(value.time)) return 'time is invalid';
 
@@ -90,27 +186,31 @@ function runStateError(value: unknown): string | null {
     return 'hull values are invalid';
   }
 
-  const missions = value.missions;
-  if (!isRecord(missions)) return 'missions is invalid';
-  if (!isFiniteNumber(missions.chapter)) return 'missions.chapter is invalid';
-  if (missions.currentMissionId !== null && typeof missions.currentMissionId !== 'string') {
-    return 'missions.currentMissionId is invalid';
-  }
-  if (
-    !Array.isArray(missions.completedMissionIds) ||
-    !missions.completedMissionIds.every((id) => typeof id === 'string')
-  ) {
-    return 'missions.completedMissionIds is invalid';
+  if (!isFiniteNumber(value.chapter)) return 'chapter is invalid';
+  if (typeof value.postGame !== 'boolean') return 'postGame is invalid';
+
+  if (value.story !== null) {
+    const storyError = storyStateError(value.story);
+    if (storyError) return storyError;
+    if (config) {
+      const storyResult = StoryState.fromSave(config.story, value.story);
+      if (!storyResult.ok) {
+        return `story state rejected (${storyResult.reason})`;
+      }
+    }
   }
 
   return null;
 }
 
-export function isRunState(value: unknown): value is RunState {
-  return runStateError(value) === null;
+export function isRunState(value: unknown, config?: GameConfig): value is RunState {
+  return runStateError(value, config) === null;
 }
 
-export function deserializeRunState(raw: string): DeserializeResult {
+export function deserializeRunState(
+  raw: string,
+  config?: GameConfig,
+): DeserializeResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -151,7 +251,7 @@ export function deserializeRunState(raw: string): DeserializeResult {
     };
   }
 
-  const error = runStateError(parsed.state);
+  const error = runStateError(parsed.state, config);
   if (error) {
     return {
       ok: false,

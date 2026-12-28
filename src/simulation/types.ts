@@ -1,3 +1,5 @@
+import type { StoryConfig, StorySaveData } from './story';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -13,7 +15,6 @@ export interface OreType {
   id: string;
   name: string;
   pricePerUnit: number;
-  sectorId?: string;
 }
 
 export interface CraftedGoodDef {
@@ -72,9 +73,30 @@ export interface GateDef {
   name: string;
   x: number;
   y: number;
+  /** Radius of the gate ring; the ship is "inside the ring" at or below this distance. */
   radius: number;
-  targetSectorId: string;
-  unlockChapter: number;
+  destinationSectorId: string;
+  /** Chapter progress needed to open the gate (0 = always open). */
+  requiredChapter: number;
+}
+
+export interface AsteroidFieldDef {
+  slots: AsteroidSlot[];
+  oreTypeId: string;
+  orePerAsteroid: number;
+  respawnDelay: number;
+}
+
+export interface SectorTheme {
+  background: number;
+  asteroidFill: number;
+  asteroidOutline: number;
+  asteroidFlash: number;
+  stationColor: number;
+  stationAccent: number;
+  gateColor: number;
+  gateLockedColor: number;
+  starColor: number;
 }
 
 export type HazardKind = 'drifting-rock' | 'debris-field' | 'ion-storm';
@@ -95,12 +117,12 @@ export interface SectorDef {
   name: string;
   width: number;
   height: number;
-  unlockChapter: number;
-  oreTypeId: string;
+  spawn: Vec2;
   station: StationDef;
-  asteroidSlots: AsteroidSlot[];
+  asteroids: AsteroidFieldDef;
   gates: GateDef[];
   hazards: HazardZoneDef[];
+  theme: SectorTheme;
 }
 
 export type SkillBranch = 'ship' | 'tool' | 'trade';
@@ -152,52 +174,6 @@ export interface ProgressionConfig {
   respecCostPerSpentPoint: number;
 }
 
-export type ObjectiveVerb = 'mine' | 'deliver' | 'dock' | 'travel' | 'scan';
-
-export interface MissionObjectiveDef {
-  verb: ObjectiveVerb;
-  targetId?: string;
-  amount?: number;
-  description?: string;
-}
-
-export interface MissionRewardDef {
-  xp: number;
-  credits: number;
-}
-
-export interface TransmissionDef {
-  speaker: string;
-  text: string;
-}
-
-export interface MissionDef {
-  id: string;
-  chapter: number;
-  order: number;
-  title: string;
-  objective: MissionObjectiveDef;
-  rewards: MissionRewardDef;
-  transmission: TransmissionDef;
-}
-
-export interface ChapterDef {
-  chapter: number;
-  title: string;
-}
-
-export interface MissionConfig {
-  /** Chapter a fresh run starts at. */
-  startingChapter: number;
-  chapters: ChapterDef[];
-  missions: MissionDef[];
-  sideOrders: {
-    unlockedAfterChapter: number;
-    baseXp: number;
-    baseCredits: number;
-  };
-}
-
 export interface HazardsConfig {
   hull: {
     max: number;
@@ -246,12 +222,6 @@ export interface HullState {
   max: number;
 }
 
-export interface MissionRunState {
-  chapter: number;
-  currentMissionId: string | null;
-  completedMissionIds: string[];
-}
-
 export interface RunState {
   sectorId: string;
   time: number;
@@ -264,7 +234,10 @@ export interface RunState {
   miningRate: number;
   progression: ProgressionState;
   hull: HullState;
-  missions: MissionRunState;
+  chapter: number;
+  postGame: boolean;
+  /** Versioned story/world campaign state, or null for a run without a started story. */
+  story: StorySaveData | null;
 }
 
 export type AutoSaveTrigger = 'dock' | 'undock' | 'mission-complete';
@@ -276,26 +249,18 @@ export interface SaveStateSnapshot {
 
 export interface GameConfig {
   fixedTimestep: number;
-  sector: {
-    width: number;
-    height: number;
-  };
+  startSectorId: string;
+  startingChapter: number;
+  sectors: SectorDef[];
   view: {
     padding: number;
+    tiltDegrees: number;
   };
   ship: {
     radius: number;
-    spawn: Vec2;
     thrustAcceleration: number;
     drag: number;
     maxSpeed: number;
-  };
-  station: StationDef;
-  asteroids: {
-    slots: AsteroidSlot[];
-    oreTypeId: string;
-    orePerAsteroid: number;
-    respawnDelay: number;
   };
   mining: {
     range: number;
@@ -311,10 +276,8 @@ export interface GameConfig {
   oreTypes: OreType[];
   craftedGoods: CraftedGoodDef[];
   recipes: RecipeDef[];
-  sectors: SectorDef[];
   skillTree: SkillNodeDef[];
   progression: ProgressionConfig;
-  missions: MissionConfig;
   hazards: HazardsConfig;
   economy: {
     startingCredits: number;
@@ -328,4 +291,5 @@ export interface GameConfig {
     gamepadDeadzone: number;
     mouseMoveThreshold: number;
   };
+  story: StoryConfig;
 }

@@ -2,14 +2,30 @@ import type {
   AutoSaveTrigger,
   DeviceKind,
   GameConfig,
+  GateDef,
   HullState,
-  MissionRunState,
   ProgressionState,
   RunState,
   SaveStateSnapshot,
+  SectorDef,
   Vec2,
 } from './types';
-import { findMission } from './campaign';
+import {
+  findGateInRange,
+  gateDestination,
+  getSector,
+  isGateUnlocked,
+  isPointInGateRing,
+  type ChapterProgress,
+} from './world';
+import {
+  StoryState,
+  type StoryEvent,
+  type StoryRestoreResult,
+  type StorySaveData,
+  type StorySnapshot,
+  type StoryUpdate,
+} from './story';
 
 export interface TickInput {
   thrust: Vec2;
@@ -74,12 +90,54 @@ export interface ProgressionSnapshot {
   nextLevelXp: number | null;
 }
 
+export interface SectorSnapshot {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  oreTypeId: string;
+}
+
+export interface GateSnapshot {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  destinationSectorId: string;
+  destinationName: string;
+  requiredChapter: number;
+  unlocked: boolean;
+}
+
+export interface GatePromptSnapshot {
+  gateId: string;
+  destinationSectorId: string;
+  destinationName: string;
+  requiredChapter: number;
+  unlocked: boolean;
+}
+
+export type GateTravelFailure =
+  | 'docked'
+  | 'unknown-gate'
+  | 'not-in-gate-range'
+  | 'gate-locked';
+
+export type GateTravelResult =
+  | { ok: true; sectorId: string }
+  | { ok: false; reason: GateTravelFailure };
+
 export interface SimSnapshot {
   time: number;
-  sectorId: string;
   ship: ShipSnapshot;
   asteroids: readonly AsteroidSnapshot[];
+  sector: SectorSnapshot;
   station: StationSnapshot;
+  gates: readonly GateSnapshot[];
+  gatePrompt: GatePromptSnapshot | null;
+  chapter: number;
+  postGame: boolean;
   cargo: CargoSnapshot;
   credits: number;
   ownedUpgrades: Readonly<Record<string, boolean>>;
@@ -93,6 +151,7 @@ export interface SimSnapshot {
   objective: string | null;
   hull: { current: number; max: number };
   save: SaveStateSnapshot;
+  story: StorySnapshot | null;
 }
 
 export type PurchaseFailure =
@@ -107,6 +166,10 @@ export type SellResult =
   | { ok: true; units: number; creditsEarned: number }
   | { ok: false; reason: 'not-docked' | 'empty-cargo' };
 
+export type OrderResult =
+  | { ok: true }
+  | { ok: false; reason: 'not-started' | 'not-docked' | 'unavailable' };
+
 interface MutableAsteroid extends AsteroidSnapshot {}
 
 function normalizeAngle(angle: number): number {
@@ -115,20 +178,17 @@ function normalizeAngle(angle: number): number {
 
 export class Simulation {
   private readonly config: GameConfig;
-  private sectorId: string;
   private time = 0;
   private ship: ShipSnapshot;
   private asteroids: MutableAsteroid[];
+  private currentSector: SectorDef;
+  private chapter: number;
+  private postGame = false;
   private cargo: Record<string, number> = {};
   private cargoCapacity: number;
   private credits: number;
   private ownedUpgrades: Record<string, boolean> = {};
   private miningRate: number;
-  private progression: ProgressionState;
-  private hull: HullState;
-  private missions: MissionRunState;
-  private autoSaveRevision = 0;
-  private lastAutoSaveTrigger: AutoSaveTrigger | null = null;
   private docked = false;
   private beam: BeamSnapshot = {
     active: false,
@@ -142,17 +202,20 @@ export class Simulation {
   private activeDevice: DeviceKind = 'keyboard';
   private miningProgress = 0;
   private miningTargetId: number | null = null;
+  private story: StoryState | null = null;
+  private progression: ProgressionState;
+  private hull: HullState;
+  private autoSaveRevision = 0;
+  private lastAutoSaveTrigger: AutoSaveTrigger | null = null;
 
   constructor(config: GameConfig, initialState?: RunState) {
     this.config = config;
-    const startingSector = config.sectors[0];
-    if (!startingSector) {
-      throw new Error('beltborn: config.sectors must define at least one sector');
-    }
-    this.sectorId = startingSector.id;
     this.cargoCapacity = config.cargo.capacity;
     this.credits = config.economy.startingCredits;
     this.miningRate = config.mining.baseRate;
+    this.chapter = config.startingChapter;
+    this.currentSector = getSector(config, config.startSectorId);
+    this.asteroids = this.buildAsteroids(this.currentSector);
     this.progression = {
       xp: 0,
       level: config.progression.startingLevel,
@@ -163,14 +226,9 @@ export class Simulation {
       current: config.hazards.hull.max,
       max: config.hazards.hull.max,
     };
-    this.missions = {
-      chapter: config.missions.startingChapter,
-      currentMissionId: null,
-      completedMissionIds: [],
-    };
     this.ship = {
-      x: config.ship.spawn.x,
-      y: config.ship.spawn.y,
+      x: this.currentSector.spawn.x,
+      y: this.currentSector.spawn.y,
       vx: 0,
       vy: 0,
       angle: 0,
@@ -180,26 +238,13 @@ export class Simulation {
       x: this.ship.x + config.mining.aimReticleDistance,
       y: this.ship.y,
     };
-    this.asteroids = config.asteroids.slots.map((slot) => ({
-      id: slot.id,
-      x: slot.x,
-      y: slot.y,
-      radius: slot.radius,
-      active: true,
-      integrity: config.asteroids.orePerAsteroid,
-      maxIntegrity: config.asteroids.orePerAsteroid,
-      respawnTimer: 0,
-      flashTimer: 0,
-      oreTypeId: config.asteroids.oreTypeId,
-    }));
-
     if (initialState) {
       this.restoreFrom(initialState);
     }
   }
 
   private restoreFrom(state: RunState): void {
-    this.sectorId = state.sectorId;
+    this.currentSector = getSector(this.config, state.sectorId);
     this.time = state.time;
     this.ship = {
       x: state.ship.x,
@@ -218,7 +263,8 @@ export class Simulation {
     const savedAsteroids = new Map(
       state.asteroids.map((asteroid) => [asteroid.id, asteroid]),
     );
-    this.asteroids = this.config.asteroids.slots.map((slot) => {
+    const sector = this.currentSector;
+    this.asteroids = sector.asteroids.slots.map((slot) => {
       const saved = savedAsteroids.get(slot.id);
       if (!saved) {
         return {
@@ -227,11 +273,11 @@ export class Simulation {
           y: slot.y,
           radius: slot.radius,
           active: true,
-          integrity: this.config.asteroids.orePerAsteroid,
-          maxIntegrity: this.config.asteroids.orePerAsteroid,
+          integrity: sector.asteroids.orePerAsteroid,
+          maxIntegrity: sector.asteroids.orePerAsteroid,
           respawnTimer: 0,
           flashTimer: 0,
-          oreTypeId: this.config.asteroids.oreTypeId,
+          oreTypeId: sector.asteroids.oreTypeId,
         };
       }
       return {
@@ -241,10 +287,10 @@ export class Simulation {
         radius: slot.radius,
         active: saved.active,
         integrity: saved.integrity,
-        maxIntegrity: this.config.asteroids.orePerAsteroid,
+        maxIntegrity: sector.asteroids.orePerAsteroid,
         respawnTimer: saved.respawnTimer,
         flashTimer: saved.flashTimer,
-        oreTypeId: this.config.asteroids.oreTypeId,
+        oreTypeId: sector.asteroids.oreTypeId,
       };
     });
 
@@ -259,19 +305,27 @@ export class Simulation {
       skillPoints: state.progression.skillPoints,
       skillRanks: { ...state.progression.skillRanks },
     };
-    this.hull = {
-      current: state.hull.current,
-      max: state.hull.max,
-    };
-    this.missions = {
-      chapter: state.missions.chapter,
-      currentMissionId: state.missions.currentMissionId,
-      completedMissionIds: [...state.missions.completedMissionIds],
-    };
+    this.hull = { current: state.hull.current, max: state.hull.max };
+    this.chapter = state.chapter;
+    this.postGame = state.postGame;
+    this.story = null;
+    if (state.story !== null) {
+      const restored = this.restoreStory(state.story);
+      if (!restored.ok) {
+        throw new Error(`beltborn: invalid story state (${restored.reason})`);
+      }
+    }
     this.autoSaveRevision = 0;
     this.lastAutoSaveTrigger = null;
     this.docked = false;
-    this.beam = { active: false, targetId: null, startX: 0, startY: 0, endX: 0, endY: 0 };
+    this.beam = {
+      active: false,
+      targetId: null,
+      startX: 0,
+      startY: 0,
+      endX: 0,
+      endY: 0,
+    };
     this.miningProgress = 0;
     this.miningTargetId = null;
   }
@@ -279,12 +333,18 @@ export class Simulation {
   tick(input: TickInput, dt: number): void {
     this.activeDevice = input.activeDevice;
 
+    let interactConsumed = false;
+    if (this.story?.hasBlockingDialogue() && input.interactPressed) {
+      this.advanceStoryDialogue();
+      interactConsumed = true;
+    }
+
     if (this.docked) {
       this.ship.vx = 0;
       this.ship.vy = 0;
       this.clearBeam();
       this.resetMiningProgress();
-      if (input.interactPressed || input.cancelPressed) {
+      if ((input.interactPressed && !interactConsumed) || input.cancelPressed) {
         this.undock();
       }
       return;
@@ -292,15 +352,23 @@ export class Simulation {
 
     this.updateAim(input);
     this.time += dt;
+    this.story?.tick(dt);
     this.updateAsteroidTimers(dt);
     this.integrateShip(input.thrust, dt);
     this.resolveBoundary();
     this.resolveCollisions();
     this.resolveBoundary();
 
-    if (input.interactPressed && this.isInDockRange()) {
-      this.dock();
-      return;
+    if (input.interactPressed && !interactConsumed) {
+      if (this.isInDockRange()) {
+        this.dock();
+        return;
+      }
+      const gate = findGateInRange(this.currentSector.gates, this.ship);
+      if (gate) {
+        const result = this.travelThroughGate(gate.id);
+        if (result.ok) return;
+      }
     }
 
     this.updateMining(input.mine, dt);
@@ -315,10 +383,12 @@ export class Simulation {
       return { ok: false, reason: 'empty-cargo' };
     }
     let creditsEarned = 0;
+    const delivered: Array<{ itemId: string; units: number }> = [];
     for (const oreType of this.config.oreTypes) {
       const count = this.cargo[oreType.id] ?? 0;
       if (count > 0) {
         creditsEarned += count * oreType.pricePerUnit;
+        delivered.push({ itemId: oreType.id, units: count });
         this.cargo[oreType.id] = 0;
       }
     }
@@ -326,10 +396,18 @@ export class Simulation {
       const count = this.cargo[good.id] ?? 0;
       if (count > 0) {
         creditsEarned += count * good.pricePerUnit;
+        delivered.push({ itemId: good.id, units: count });
         this.cargo[good.id] = 0;
       }
     }
     this.credits += creditsEarned;
+    for (const entry of delivered) {
+      this.recordStoryEvent({
+        type: 'deliver',
+        itemId: entry.itemId,
+        units: entry.units,
+      });
+    }
     return { ok: true, units, creditsEarned };
   }
 
@@ -360,6 +438,64 @@ export class Simulation {
     return { ok: true };
   }
 
+  startStory(): void {
+    this.story = new StoryState(this.config.story);
+  }
+
+  getStorySave(): StorySaveData | null {
+    return this.story ? this.story.serialize() : null;
+  }
+
+  restoreStory(raw: unknown): StoryRestoreResult {
+    const result = StoryState.fromSave(this.config.story, raw);
+    if (!result.ok) return result;
+    this.story = result.state;
+    return result;
+  }
+
+  recordStoryEvent(event: StoryEvent): StoryUpdate | null {
+    if (!this.story) return null;
+    const update = this.story.record(event);
+    this.applyStoryUpdate(update);
+    return update;
+  }
+
+  reportTravel(sectorId: string): StoryUpdate | null {
+    return this.recordStoryEvent({ type: 'travel', sectorId });
+  }
+
+  reportScan(targetId: string): StoryUpdate | null {
+    return this.recordStoryEvent({ type: 'scan', targetId });
+  }
+
+  reportDelivery(itemId: string, units: number): StoryUpdate | null {
+    if (units <= 0) return null;
+    return this.recordStoryEvent({ type: 'deliver', itemId, units });
+  }
+
+  advanceStoryDialogue(): boolean {
+    if (!this.story || !this.story.hasBlockingDialogue()) return false;
+    const update = this.story.advanceMessage();
+    this.applyStoryUpdate(update);
+    return true;
+  }
+
+  acceptSideOrder(id: string): OrderResult {
+    if (!this.story) return { ok: false, reason: 'not-started' };
+    if (!this.docked) return { ok: false, reason: 'not-docked' };
+    if (!this.story.acceptSideOrder(id)) return { ok: false, reason: 'unavailable' };
+    return { ok: true };
+  }
+
+  acceptGeneratedOrder(id: string): OrderResult {
+    if (!this.story) return { ok: false, reason: 'not-started' };
+    if (!this.docked) return { ok: false, reason: 'not-docked' };
+    if (!this.story.acceptGeneratedOrder(id)) {
+      return { ok: false, reason: 'unavailable' };
+    }
+    return { ok: true };
+  }
+
   undock(): void {
     if (!this.docked) return;
     this.docked = false;
@@ -370,15 +506,9 @@ export class Simulation {
     this.recordAutoSave('undock');
   }
 
-  notifyMissionCompleted(missionId: string): void {
-    if (this.missions.completedMissionIds.includes(missionId)) return;
-    this.missions.completedMissionIds.push(missionId);
-    this.recordAutoSave('mission-complete');
-  }
-
   getRunState(): RunState {
     return {
-      sectorId: this.sectorId,
+      sectorId: this.currentSector.id,
       time: this.time,
       ship: {
         x: this.ship.x,
@@ -406,31 +536,86 @@ export class Simulation {
         skillRanks: { ...this.progression.skillRanks },
       },
       hull: { current: this.hull.current, max: this.hull.max },
-      missions: {
-        chapter: this.missions.chapter,
-        currentMissionId: this.missions.currentMissionId,
-        completedMissionIds: [...this.missions.completedMissionIds],
-      },
+      chapter: this.chapter,
+      postGame: this.postGame,
+      story: this.story ? this.story.serialize() : null,
     };
   }
 
+  /** Current chapter reached in the run (story drives this through setChapter). */
+  setChapter(chapter: number): void {
+    this.chapter = Math.max(1, Math.floor(chapter));
+  }
+
+  /** Post-game sandbox flag: opens every gate regardless of chapter. */
+  setPostGame(enabled: boolean): void {
+    this.postGame = enabled;
+  }
+
+  /**
+   * Travel through a gate ring by id. The ship must sit inside the ring, the run
+   * must have unlocked the gate, and travelling rebuilds the destination sector's
+   * station and asteroid field from config while carrying ship state over.
+   */
+  travelThroughGate(gateId: string): GateTravelResult {
+    if (this.docked) {
+      return { ok: false, reason: 'docked' };
+    }
+    const gate = this.currentSector.gates.find((candidate) => candidate.id === gateId);
+    if (!gate) {
+      return { ok: false, reason: 'unknown-gate' };
+    }
+    if (!isPointInGateRing(gate, this.ship)) {
+      return { ok: false, reason: 'not-in-gate-range' };
+    }
+    if (!this.gateUnlocked(gate)) {
+      return { ok: false, reason: 'gate-locked' };
+    }
+    this.enterSector(gate.destinationSectorId);
+    this.recordStoryEvent({
+      type: 'travel',
+      sectorId: gate.destinationSectorId,
+    });
+    return { ok: true, sectorId: gate.destinationSectorId };
+  }
+
   getSnapshot(): SimSnapshot {
-    const mission = this.missions.currentMissionId
-      ? findMission(this.config, this.missions.currentMissionId)
-      : undefined;
+    const sector = this.currentSector;
+    const progress = this.progress();
+    const storySnapshot = this.story ? this.story.getSnapshot() : null;
     return {
       time: this.time,
-      sectorId: this.sectorId,
       ship: { ...this.ship },
       asteroids: this.asteroids.map((asteroid) => ({ ...asteroid })),
-      station: {
-        id: this.config.station.id,
-        name: this.config.station.name,
-        x: this.config.station.x,
-        y: this.config.station.y,
-        radius: this.config.station.radius,
-        dockRadius: this.config.station.dockRadius,
+      sector: {
+        id: sector.id,
+        name: sector.name,
+        width: sector.width,
+        height: sector.height,
+        oreTypeId: sector.asteroids.oreTypeId,
       },
+      station: {
+        id: sector.station.id,
+        name: sector.station.name,
+        x: sector.station.x,
+        y: sector.station.y,
+        radius: sector.station.radius,
+        dockRadius: sector.station.dockRadius,
+      },
+      gates: sector.gates.map((gate) => ({
+        id: gate.id,
+        name: gate.name,
+        x: gate.x,
+        y: gate.y,
+        radius: gate.radius,
+        destinationSectorId: gate.destinationSectorId,
+        destinationName: gateDestination(this.config, gate).name,
+        requiredChapter: gate.requiredChapter,
+        unlocked: this.gateUnlocked(gate, storySnapshot, progress),
+      })),
+      gatePrompt: this.gatePrompt(storySnapshot, progress),
+      chapter: storySnapshot?.chapter?.number ?? this.chapter,
+      postGame: storySnapshot?.postGame ?? this.postGame,
       cargo: {
         used: this.cargoUsed(),
         capacity: this.cargoCapacity,
@@ -451,18 +636,128 @@ export class Simulation {
         nextLevelXp:
           this.config.progression.xpThresholds[this.progression.level - 1] ?? null,
       },
-      objective: mission ? mission.title : null,
+      objective: this.currentObjective(storySnapshot),
       hull: { current: this.hull.current, max: this.hull.max },
       save: {
         revision: this.autoSaveRevision,
         lastTrigger: this.lastAutoSaveTrigger,
       },
+      story: storySnapshot,
     };
+  }
+
+  private currentObjective(storySnapshot: StorySnapshot | null): string | null {
+    if (!storySnapshot) return null;
+    if (storySnapshot.activeMission) {
+      const active = storySnapshot.activeMission;
+      const pending = active.objectives.find((objective) => !objective.done);
+      return pending ? pending.description : active.title;
+    }
+    if (storySnapshot.phase === 'epilogue') {
+      return 'Finish the epilogue dialogue';
+    }
+    if (storySnapshot.postGame) {
+      return 'Post-game contracts at the station order board';
+    }
+    return null;
+  }
+
+  private applyStoryUpdate(update: StoryUpdate): void {
+    for (const reward of update.rewards) {
+      this.credits += reward.credits;
+      this.addXp(reward.xp);
+    }
+    if (update.completedMissionIds.length > 0) {
+      this.recordAutoSave('mission-complete');
+    }
+  }
+
+  private addXp(amount: number): void {
+    if (amount <= 0) return;
+    this.progression.xp += amount;
+    let level = this.config.progression.startingLevel;
+    for (const threshold of this.config.progression.xpThresholds) {
+      if (this.progression.xp >= threshold) level += 1;
+      else break;
+    }
+    while (this.progression.level < level) {
+      this.progression.level += 1;
+      this.progression.skillPoints += this.config.progression.skillPointsPerLevel;
+    }
   }
 
   private recordAutoSave(trigger: AutoSaveTrigger): void {
     this.autoSaveRevision += 1;
     this.lastAutoSaveTrigger = trigger;
+  }
+
+  private progress(): ChapterProgress {
+    return { chapter: this.chapter, postGame: this.postGame };
+  }
+
+  private gateUnlocked(
+    gate: GateDef,
+    storySnapshot?: StorySnapshot | null,
+    progress = this.progress(),
+  ): boolean {
+    if (gate.requiredChapter === 0) return true;
+    if (this.story) {
+      const story = storySnapshot ?? this.story.getSnapshot();
+      if (story.postGame) return true;
+      return story.unlockedGateIds.includes(gate.destinationSectorId);
+    }
+    return isGateUnlocked(gate, progress);
+  }
+
+  private buildAsteroids(sector: SectorDef): MutableAsteroid[] {
+    return sector.asteroids.slots.map((slot) => ({
+      id: slot.id,
+      x: slot.x,
+      y: slot.y,
+      radius: slot.radius,
+      active: true,
+      integrity: sector.asteroids.orePerAsteroid,
+      maxIntegrity: sector.asteroids.orePerAsteroid,
+      respawnTimer: 0,
+      flashTimer: 0,
+      oreTypeId: sector.asteroids.oreTypeId,
+    }));
+  }
+
+  private enterSector(sectorId: string): void {
+    const next = getSector(this.config, sectorId);
+    this.currentSector = next;
+    this.asteroids = this.buildAsteroids(next);
+    this.ship = {
+      x: next.spawn.x,
+      y: next.spawn.y,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      radius: this.config.ship.radius,
+    };
+    this.aim = {
+      x: next.spawn.x + this.config.mining.aimReticleDistance,
+      y: next.spawn.y,
+    };
+    this.clearBeam();
+    this.resetMiningProgress();
+  }
+
+  private gatePrompt(
+    storySnapshot?: StorySnapshot | null,
+    progress = this.progress(),
+  ): GatePromptSnapshot | null {
+    if (this.docked) return null;
+    const gate = findGateInRange(this.currentSector.gates, this.ship);
+    if (!gate) return null;
+    return {
+      gateId: gate.id,
+      destinationSectorId: gate.destinationSectorId,
+      destinationName: gateDestination(this.config, gate).name,
+      requiredChapter: gate.requiredChapter,
+      unlocked: this.gateUnlocked(gate, storySnapshot, progress),
+    };
   }
 
   private updateAim(input: TickInput): void {
@@ -531,9 +826,9 @@ export class Simulation {
   private resolveBoundary(): void {
     const radius = this.ship.radius;
     const minX = radius;
-    const maxX = this.config.sector.width - radius;
+    const maxX = this.currentSector.width - radius;
     const minY = radius;
-    const maxY = this.config.sector.height - radius;
+    const maxY = this.currentSector.height - radius;
 
     if (this.ship.x < minX) {
       this.ship.x = minX;
@@ -554,11 +849,8 @@ export class Simulation {
 
   private resolveCollisions(): void {
     for (let pass = 0; pass < 2; pass += 1) {
-      this.collideWithCircle(
-        this.config.station.x,
-        this.config.station.y,
-        this.config.station.radius,
-      );
+      const station = this.currentSector.station;
+      this.collideWithCircle(station.x, station.y, station.radius);
       for (const asteroid of this.asteroids) {
         if (!asteroid.active) continue;
         this.collideWithCircle(asteroid.x, asteroid.y, asteroid.radius);
@@ -594,11 +886,10 @@ export class Simulation {
   }
 
   private isInDockRange(): boolean {
+    const station = this.currentSector.station;
     return (
-      Math.hypot(
-        this.ship.x - this.config.station.x,
-        this.ship.y - this.config.station.y,
-      ) <= this.config.station.dockRadius
+      Math.hypot(this.ship.x - station.x, this.ship.y - station.y) <=
+      station.dockRadius
     );
   }
 
@@ -609,6 +900,7 @@ export class Simulation {
     this.clearBeam();
     this.resetMiningProgress();
     this.recordAutoSave('dock');
+    this.recordStoryEvent({ type: 'dock', stationId: this.currentSector.station.id });
   }
 
   private updateMining(mine: boolean, dt: number): void {
@@ -672,11 +964,16 @@ export class Simulation {
     target.integrity -= extract;
     this.cargo[target.oreTypeId] = (this.cargo[target.oreTypeId] ?? 0) + extract;
     target.flashTimer = this.config.mining.flashDuration;
+    this.recordStoryEvent({
+      type: 'mine',
+      oreTypeId: target.oreTypeId,
+      units: extract,
+    });
 
     if (target.integrity <= 0) {
       target.integrity = 0;
       target.active = false;
-      target.respawnTimer = this.config.asteroids.respawnDelay;
+      target.respawnTimer = this.currentSector.asteroids.respawnDelay;
       this.beam.targetId = null;
       this.resetMiningProgress();
     }

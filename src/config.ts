@@ -2,20 +2,30 @@ import type {
   AsteroidSlot,
   CraftedGoodDef,
   GameConfig,
+  GateDef,
+  HazardZoneDef,
   HazardsConfig,
-  MissionConfig,
-  OreType,
   ProgressionConfig,
   RecipeDef,
   SectorDef,
+  SectorTheme,
   SkillNodeDef,
-  StationDef,
 } from './simulation/types';
+import type { StoryConfig } from './simulation/story';
 
-const STATION_X = 1000;
-const STATION_Y = 600;
+function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
+  return slots.map((slot) => ({ ...slot }));
+}
 
-const homeAsteroidSlots: AsteroidSlot[] = [
+function cloneGates(gates: GateDef[]): GateDef[] {
+  return gates.map((gate) => ({ ...gate }));
+}
+
+function cloneHazards(hazards: HazardZoneDef[]): HazardZoneDef[] {
+  return hazards.map((hazard) => ({ ...hazard }));
+}
+
+const HOME_SLOTS: AsteroidSlot[] = [
   { id: 0, x: 1280, y: 470, radius: 42 },
   { id: 1, x: 1470, y: 650, radius: 36 },
   { id: 2, x: 1310, y: 900, radius: 44 },
@@ -29,587 +39,1307 @@ const homeAsteroidSlots: AsteroidSlot[] = [
   { id: 10, x: 740, y: 670, radius: 34 },
 ];
 
-function cloneSlots(slots: AsteroidSlot[]): AsteroidSlot[] {
-  return slots.map((slot) => ({ ...slot }));
-}
+const INNER_RIM_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1420, y: 360, radius: 44 },
+  { id: 1, x: 1630, y: 540, radius: 38 },
+  { id: 2, x: 1700, y: 820, radius: 46 },
+  { id: 3, x: 1430, y: 1030, radius: 40 },
+  { id: 4, x: 1080, y: 1080, radius: 42 },
+  { id: 5, x: 760, y: 940, radius: 38 },
+  { id: 6, x: 560, y: 760, radius: 44 },
+  { id: 7, x: 470, y: 430, radius: 40 },
+  { id: 8, x: 720, y: 260, radius: 36 },
+  { id: 9, x: 1020, y: 200, radius: 42 },
+  { id: 10, x: 1300, y: 180, radius: 34 },
+  { id: 11, x: 860, y: 560, radius: 32 },
+];
 
-export function createDefaultConfig(): GameConfig {
-  const homeStation: StationDef = {
-    id: 'belt-station',
-    name: 'Belt Station 9',
-    x: STATION_X,
-    y: STATION_Y,
-    radius: 55,
-    dockRadius: 120,
-  };
+const DEEP_FIELD_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1520, y: 330, radius: 46 },
+  { id: 1, x: 1760, y: 520, radius: 40 },
+  { id: 2, x: 1880, y: 860, radius: 48 },
+  { id: 3, x: 1620, y: 1060, radius: 42 },
+  { id: 4, x: 1250, y: 1140, radius: 38 },
+  { id: 5, x: 900, y: 1080, radius: 46 },
+  { id: 6, x: 620, y: 900, radius: 40 },
+  { id: 7, x: 480, y: 620, radius: 38 },
+  { id: 8, x: 620, y: 360, radius: 44 },
+  { id: 9, x: 940, y: 200, radius: 40 },
+  { id: 10, x: 1280, y: 180, radius: 46 },
+  { id: 11, x: 1600, y: 220, radius: 34 },
+  { id: 12, x: 1480, y: 700, radius: 30 },
+];
 
-  const oreTypes: OreType[] = [
-    { id: 'ore', name: 'Raw ore', pricePerUnit: 5, sectorId: 'home-belt' },
-    { id: 'rimstone', name: 'Rimstone', pricePerUnit: 12, sectorId: 'inner-rim' },
-    { id: 'deep-cobalt', name: 'Deep cobalt', pricePerUnit: 26, sectorId: 'deep-field' },
-    { id: 'voidglass', name: 'Voidglass', pricePerUnit: 52, sectorId: 'sealed-claim' },
-  ];
+const SEALED_CLAIM_SLOTS: AsteroidSlot[] = [
+  { id: 0, x: 1360, y: 330, radius: 48 },
+  { id: 1, x: 1580, y: 520, radius: 40 },
+  { id: 2, x: 1640, y: 820, radius: 44 },
+  { id: 3, x: 1340, y: 1000, radius: 40 },
+  { id: 4, x: 1000, y: 1060, radius: 46 },
+  { id: 5, x: 680, y: 980, radius: 38 },
+  { id: 6, x: 440, y: 760, radius: 44 },
+  { id: 7, x: 360, y: 420, radius: 40 },
+  { id: 8, x: 650, y: 240, radius: 46 },
+  { id: 9, x: 1000, y: 180, radius: 34 },
+  { id: 10, x: 1220, y: 580, radius: 30 },
+];
 
-  const craftedGoods: CraftedGoodDef[] = [
-    { id: 'refined-ingot', name: 'Refined ingot', pricePerUnit: 18 },
-    { id: 'alloy', name: 'Alloy', pricePerUnit: 65 },
-    { id: 'catalyst', name: 'Catalyst', pricePerUnit: 70 },
-    { id: 'hull-panel', name: 'Hull panel', pricePerUnit: 85 },
-  ];
+const HOME_THEME: SectorTheme = {
+  background: 0x05070d,
+  asteroidFill: 0x3b4350,
+  asteroidOutline: 0x8b96a8,
+  asteroidFlash: 0xd6e8ff,
+  stationColor: 0xe7c77d,
+  stationAccent: 0x9b8552,
+  gateColor: 0x7df9ff,
+  gateLockedColor: 0xb35c5c,
+  starColor: 0x9fb4d8,
+};
 
-  const recipes: RecipeDef[] = [
-    {
-      id: 'refined-ingot',
-      name: 'Refined ingot',
-      tier: 1,
-      inputs: [{ category: 'ore', amount: 2 }],
-      output: { itemId: 'refined-ingot', amount: 1 },
-      fee: 2,
-      description: 'Smelt 2 units of raw ore into 1 refined ingot.',
-    },
-    {
-      id: 'alloy',
-      name: 'Alloy',
-      tier: 2,
-      inputs: [{ itemId: 'refined-ingot', amount: 3 }],
-      output: { itemId: 'alloy', amount: 1 },
-      fee: 0,
-      description: 'Combine 3 refined ingots into 1 alloy.',
-    },
-    {
-      id: 'catalyst',
-      name: 'Catalyst',
-      tier: 2,
-      inputs: [
-        { itemId: 'refined-ingot', amount: 2 },
-        { category: 'ore', amount: 1 },
-      ],
-      output: { itemId: 'catalyst', amount: 1 },
-      fee: 0,
-      description: 'Combine 2 refined ingots and 1 raw ore into 1 catalyst.',
-    },
-    {
-      id: 'hull-panel',
-      name: 'Hull panel',
-      tier: 2,
-      inputs: [{ itemId: 'refined-ingot', amount: 4 }],
-      output: { itemId: 'hull-panel', amount: 1 },
-      fee: 0,
-      description: 'Roll 4 refined ingots into 1 hull panel.',
-    },
-  ];
+const INNER_RIM_THEME: SectorTheme = {
+  background: 0x100b08,
+  asteroidFill: 0x5a4335,
+  asteroidOutline: 0xb08b6a,
+  asteroidFlash: 0xffe0b8,
+  stationColor: 0xf0b06a,
+  stationAccent: 0xa4764b,
+  gateColor: 0x8dffc4,
+  gateLockedColor: 0xc05a4a,
+  starColor: 0xe0c3a0,
+};
 
-  const sectors: SectorDef[] = [
+const DEEP_FIELD_THEME: SectorTheme = {
+  background: 0x040a14,
+  asteroidFill: 0x273a5e,
+  asteroidOutline: 0x6f8fc4,
+  asteroidFlash: 0xcfe6ff,
+  stationColor: 0x9cc9ff,
+  stationAccent: 0x5c7fb5,
+  gateColor: 0x7df9ff,
+  gateLockedColor: 0xc05a4a,
+  starColor: 0x8fb4ff,
+};
+
+const SEALED_CLAIM_THEME: SectorTheme = {
+  background: 0x0a0712,
+  asteroidFill: 0x3f2f5a,
+  asteroidOutline: 0x9a7ed0,
+  asteroidFlash: 0xf0d8ff,
+  stationColor: 0xd8b4ff,
+  stationAccent: 0x7d5fa8,
+  gateColor: 0xc8a6ff,
+  gateLockedColor: 0xd05a8a,
+  starColor: 0xc3b4e8,
+};
+
+function createSectors(): SectorDef[] {
+  return [
     {
       id: 'home-belt',
-      name: 'Home belt',
+      name: 'Home Belt',
       width: 2000,
       height: 1200,
-      unlockChapter: 1,
-      oreTypeId: 'ore',
-      station: { ...homeStation },
-      asteroidSlots: cloneSlots(homeAsteroidSlots),
-      gates: [
-        {
-          id: 'gate-home-inner',
-          name: 'Inner rim gate',
-          x: 1780,
-          y: 600,
-          radius: 45,
-          targetSectorId: 'inner-rim',
-          unlockChapter: 1,
-        },
-      ],
-      hazards: [],
-    },
-    {
-      id: 'inner-rim',
-      name: 'Inner rim',
-      width: 2200,
-      height: 1300,
-      unlockChapter: 1,
-      oreTypeId: 'rimstone',
+      spawn: { x: 820, y: 600 },
       station: {
-        id: 'inner-rim-station',
-        name: 'Inner Rim Relay',
-        x: 1100,
-        y: 650,
-        radius: 55,
-        dockRadius: 120,
-      },
-      asteroidSlots: [
-        { id: 0, x: 1420, y: 500, radius: 40 },
-        { id: 1, x: 1480, y: 700, radius: 38 },
-        { id: 2, x: 1390, y: 920, radius: 42 },
-        { id: 3, x: 1160, y: 1030, radius: 36 },
-        { id: 4, x: 820, y: 1020, radius: 44 },
-        { id: 5, x: 590, y: 860, radius: 38 },
-        { id: 6, x: 520, y: 590, radius: 40 },
-        { id: 7, x: 650, y: 340, radius: 36 },
-        { id: 8, x: 920, y: 270, radius: 44 },
-        { id: 9, x: 1230, y: 250, radius: 34 },
-        { id: 10, x: 1540, y: 360, radius: 40 },
-        { id: 11, x: 1760, y: 620, radius: 36 },
-      ],
-      gates: [
-        {
-          id: 'gate-inner-home',
-          name: 'Home belt gate',
-          x: 140,
-          y: 650,
-          radius: 45,
-          targetSectorId: 'home-belt',
-          unlockChapter: 1,
-        },
-        {
-          id: 'gate-inner-deep',
-          name: 'Deep field gate',
-          x: 2060,
-          y: 650,
-          radius: 45,
-          targetSectorId: 'deep-field',
-          unlockChapter: 2,
-        },
-      ],
-      hazards: [
-        {
-          id: 'inner-rim-debris',
-          kind: 'debris-field',
-          x: 300,
-          y: 1080,
-          radius: 160,
-          damagePerSecond: 8,
-        },
-      ],
-    },
-    {
-      id: 'deep-field',
-      name: 'Deep field',
-      width: 2400,
-      height: 1400,
-      unlockChapter: 2,
-      oreTypeId: 'deep-cobalt',
-      station: {
-        id: 'deep-field-station',
-        name: 'Deep Field Outpost',
-        x: 1200,
-        y: 700,
-        radius: 55,
-        dockRadius: 120,
-      },
-      asteroidSlots: [
-        { id: 0, x: 1560, y: 540, radius: 40 },
-        { id: 1, x: 1620, y: 760, radius: 38 },
-        { id: 2, x: 1510, y: 990, radius: 42 },
-        { id: 3, x: 1240, y: 1110, radius: 36 },
-        { id: 4, x: 900, y: 1110, radius: 44 },
-        { id: 5, x: 640, y: 930, radius: 38 },
-        { id: 6, x: 560, y: 640, radius: 40 },
-        { id: 7, x: 700, y: 390, radius: 36 },
-        { id: 8, x: 1010, y: 280, radius: 44 },
-        { id: 9, x: 1340, y: 270, radius: 34 },
-        { id: 10, x: 1660, y: 400, radius: 40 },
-        { id: 11, x: 1890, y: 640, radius: 36 },
-        { id: 12, x: 450, y: 330, radius: 38 },
-      ],
-      gates: [
-        {
-          id: 'gate-deep-inner',
-          name: 'Inner rim gate',
-          x: 140,
-          y: 700,
-          radius: 45,
-          targetSectorId: 'inner-rim',
-          unlockChapter: 2,
-        },
-        {
-          id: 'gate-deep-sealed',
-          name: 'Sealed claim gate',
-          x: 2260,
-          y: 700,
-          radius: 45,
-          targetSectorId: 'sealed-claim',
-          unlockChapter: 3,
-        },
-      ],
-      hazards: [
-        {
-          id: 'deep-field-ion-storm',
-          kind: 'ion-storm',
-          x: 420,
-          y: 1130,
-          radius: 170,
-          damagePerSecond: 6,
-        },
-        {
-          id: 'deep-field-drifting-rock',
-          kind: 'drifting-rock',
-          x: 1990,
-          y: 1130,
-          radius: 160,
-          damagePerSecond: 25,
-          vx: 25,
-          vy: 0,
-        },
-      ],
-    },
-    {
-      id: 'sealed-claim',
-      name: 'Sealed claim',
-      width: 2000,
-      height: 1200,
-      unlockChapter: 3,
-      oreTypeId: 'voidglass',
-      station: {
-        id: 'sealed-claim-station',
-        name: 'Sealed Claim Lock',
+        id: 'belt-station',
+        name: 'Belt Station 9',
         x: 1000,
         y: 600,
         radius: 55,
         dockRadius: 120,
       },
-      asteroidSlots: [
-        { id: 0, x: 1300, y: 480, radius: 40 },
-        { id: 1, x: 1360, y: 690, radius: 38 },
-        { id: 2, x: 1250, y: 900, radius: 42 },
-        { id: 3, x: 970, y: 1000, radius: 36 },
-        { id: 4, x: 660, y: 900, radius: 44 },
-        { id: 5, x: 480, y: 660, radius: 38 },
-        { id: 6, x: 580, y: 390, radius: 40 },
-        { id: 7, x: 860, y: 250, radius: 36 },
-        { id: 8, x: 1180, y: 230, radius: 44 },
-        { id: 9, x: 1480, y: 360, radius: 40 },
-        { id: 10, x: 1620, y: 560, radius: 34 },
-        { id: 11, x: 760, y: 720, radius: 36 },
-      ],
-      gates: [
+      asteroids: {
+        slots: cloneSlots(HOME_SLOTS),
+        oreTypeId: 'ore',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
         {
-          id: 'gate-sealed-deep',
-          name: 'Deep field gate',
-          x: 140,
+          id: 'home-inner-gate',
+          name: 'Rim Gate',
+          x: 1760,
           y: 600,
-          radius: 45,
-          targetSectorId: 'deep-field',
-          unlockChapter: 2,
+          radius: 70,
+          destinationSectorId: 'inner-rim',
+          requiredChapter: 1,
         },
-      ],
-      hazards: [
+      ]),
+      hazards: cloneHazards([]),
+      theme: { ...HOME_THEME },
+    },
+    {
+      id: 'inner-rim',
+      name: 'Inner Rim',
+      width: 2200,
+      height: 1250,
+      spawn: { x: 920, y: 625 },
+      station: {
+        id: 'inner-rim-outpost',
+        name: 'Inner Rim Outpost',
+        x: 1100,
+        y: 625,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(INNER_RIM_SLOTS),
+        oreTypeId: 'rimstone',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'inner-home-gate',
+          name: 'Home Gate',
+          x: 200,
+          y: 625,
+          radius: 70,
+          destinationSectorId: 'home-belt',
+          requiredChapter: 0,
+        },
+        {
+          id: 'inner-deep-gate',
+          name: 'Deep Gate',
+          x: 2000,
+          y: 625,
+          radius: 70,
+          destinationSectorId: 'deep-field',
+          requiredChapter: 2,
+        },
+      ]),
+      hazards: cloneHazards([
+        {
+          id: 'inner-rim-debris',
+          kind: 'debris-field',
+          x: 330,
+          y: 1030,
+          radius: 150,
+          damagePerSecond: 8,
+        },
+      ]),
+      theme: { ...INNER_RIM_THEME },
+    },
+    {
+      id: 'deep-field',
+      name: 'Deep Field',
+      width: 2400,
+      height: 1300,
+      spawn: { x: 1040, y: 650 },
+      station: {
+        id: 'deep-field-relay',
+        name: 'Deep Field Relay',
+        x: 1200,
+        y: 650,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(DEEP_FIELD_SLOTS),
+        oreTypeId: 'deep-cobalt',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'deep-inner-gate',
+          name: 'Inner Gate',
+          x: 220,
+          y: 650,
+          radius: 70,
+          destinationSectorId: 'inner-rim',
+          requiredChapter: 0,
+        },
+        {
+          id: 'deep-sealed-gate',
+          name: 'Claim Gate',
+          x: 2180,
+          y: 650,
+          radius: 70,
+          destinationSectorId: 'sealed-claim',
+          requiredChapter: 3,
+        },
+      ]),
+      hazards: cloneHazards([
+        {
+          id: 'deep-field-ion-storm',
+          kind: 'ion-storm',
+          x: 430,
+          y: 1030,
+          radius: 150,
+          damagePerSecond: 6,
+        },
+        {
+          id: 'deep-field-drifting-rock',
+          kind: 'drifting-rock',
+          x: 1980,
+          y: 1050,
+          radius: 150,
+          damagePerSecond: 25,
+          vx: 25,
+          vy: 0,
+        },
+      ]),
+      theme: { ...DEEP_FIELD_THEME },
+    },
+    {
+      id: 'sealed-claim',
+      name: 'The Sealed Claim',
+      width: 2100,
+      height: 1200,
+      spawn: { x: 900, y: 600 },
+      station: {
+        id: 'sealed-claim-station',
+        name: 'Sealed Claim Station',
+        x: 1050,
+        y: 600,
+        radius: 55,
+        dockRadius: 120,
+      },
+      asteroids: {
+        slots: cloneSlots(SEALED_CLAIM_SLOTS),
+        oreTypeId: 'voidglass',
+        orePerAsteroid: 10,
+        respawnDelay: 10,
+      },
+      gates: cloneGates([
+        {
+          id: 'sealed-deep-gate',
+          name: 'Return Gate',
+          x: 1900,
+          y: 600,
+          radius: 70,
+          destinationSectorId: 'deep-field',
+          requiredChapter: 0,
+        },
+      ]),
+      hazards: cloneHazards([
         {
           id: 'sealed-claim-ion-storm',
           kind: 'ion-storm',
-          x: 1620,
-          y: 920,
-          radius: 170,
+          x: 1750,
+          y: 990,
+          radius: 120,
           damagePerSecond: 6,
         },
-      ],
+      ]),
+      theme: { ...SEALED_CLAIM_THEME },
     },
   ];
+}
 
-  const skillTree: SkillNodeDef[] = [
-    // Ship branch: handling, hull and cargo.
-    {
-      id: 'expanded-hold',
-      branch: 'ship',
-      name: 'Expanded hold',
-      description: 'Adds +20 cargo capacity (20 → 40).',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 1,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'cargoCapacity', add: 20 }],
-    },
-    {
-      id: 'reinforced-frame',
-      branch: 'ship',
-      name: 'Reinforced frame',
-      description: 'Adds +20 maximum hull per rank.',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 3,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'hullMax', add: 20 }],
-    },
-    {
-      id: 'thruster-tuning',
-      branch: 'ship',
-      name: 'Thruster tuning',
-      description: 'Increases thrust acceleration by 15% per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'expanded-hold',
-      effects: [{ stat: 'thrustAcceleration', multiplier: 1.15 }],
-    },
-    {
-      id: 'vector-thrusters',
-      branch: 'ship',
-      name: 'Vector thrusters',
-      description: 'Raises top speed and handling per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'reinforced-frame',
-      effects: [
-        { stat: 'maxSpeed', multiplier: 1.1 },
-        { stat: 'dragMultiplier', multiplier: 0.9 },
-      ],
-    },
-    {
-      id: 'ablative-plating',
-      branch: 'ship',
-      name: 'Ablative plating',
-      description: 'Reduces hazard damage taken per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'thruster-tuning',
-      effects: [{ stat: 'damageResistance', add: 0.1 }],
-    },
-    {
-      id: 'deep-hold',
-      branch: 'ship',
-      name: 'Deep hold',
-      description: 'Adds +15 cargo capacity and +10 maximum hull per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'vector-thrusters',
-      effects: [
-        { stat: 'cargoCapacity', add: 15 },
-        { stat: 'hullMax', add: 10 },
-      ],
-    },
-
-    // Tool branch: range, arc and mining rate.
-    {
-      id: 'improved-mining-laser',
-      branch: 'tool',
-      name: 'Improved mining laser',
-      description: 'Doubles mining rate.',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 1,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'miningRate', multiplier: 2 }],
-    },
-    {
-      id: 'focused-beam',
-      branch: 'tool',
-      name: 'Focused beam',
-      description: 'Extends mining range by 25 per rank.',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 3,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'miningRange', add: 25 }],
-    },
-    {
-      id: 'wide-arc-emitter',
-      branch: 'tool',
-      name: 'Wide-arc emitter',
-      description: 'Widens the mining beam arc by 12 degrees per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'improved-mining-laser',
-      effects: [{ stat: 'miningArcDegrees', add: 12 }],
-    },
-    {
-      id: 'long-reach-lens',
-      branch: 'tool',
-      name: 'Long-reach lens',
-      description: 'Extends mining range by 40 per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'focused-beam',
-      effects: [{ stat: 'miningRange', add: 40 }],
-    },
-    {
-      id: 'overcharged-emitter',
-      branch: 'tool',
-      name: 'Overcharged emitter',
-      description: 'Multiplies mining rate by 1.3 per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'wide-arc-emitter',
-      effects: [{ stat: 'miningRate', multiplier: 1.3 }],
-    },
-    {
-      id: 'sweeper-array',
-      branch: 'tool',
-      name: 'Sweeper array',
-      description: 'Extends mining range by 20 and arc by 15 degrees per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'long-reach-lens',
-      effects: [
-        { stat: 'miningRange', add: 20 },
-        { stat: 'miningArcDegrees', add: 15 },
-      ],
-    },
-
-    // Trade branch: prices, refinery yield/fees and contracts.
-    {
-      id: 'licensed-trader',
-      branch: 'trade',
-      name: 'Licensed trader',
-      description: 'Increases sale prices by 5% per rank.',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 3,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'sellPriceMultiplier', multiplier: 1.05 }],
-    },
-    {
-      id: 'efficient-refinery',
-      branch: 'trade',
-      name: 'Efficient refinery',
-      description: 'Improves refinery yield by 10% per rank.',
-      tier: 1,
-      requiredLevel: 1,
-      maxRank: 3,
-      costPerRank: 1,
-      prerequisiteId: null,
-      effects: [{ stat: 'refineYieldMultiplier', multiplier: 1.1 }],
-    },
-    {
-      id: 'broker-contacts',
-      branch: 'trade',
-      name: 'Broker contacts',
-      description: 'Increases sale prices by 8% per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'licensed-trader',
-      effects: [{ stat: 'sellPriceMultiplier', multiplier: 1.08 }],
-    },
-    {
-      id: 'low-fee-contract',
-      branch: 'trade',
-      name: 'Low-fee contract',
-      description: 'Reduces refinery fees by 25% per rank.',
-      tier: 2,
-      requiredLevel: 2,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'efficient-refinery',
-      effects: [{ stat: 'refineFeeMultiplier', multiplier: 0.75 }],
-    },
-    {
-      id: 'contract-broker',
-      branch: 'trade',
-      name: 'Contract broker',
-      description: 'Increases contract rewards by 15% per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'broker-contacts',
-      effects: [{ stat: 'contractRewardMultiplier', multiplier: 1.15 }],
-    },
-    {
-      id: 'master-refiner',
-      branch: 'trade',
-      name: 'Master refiner',
-      description: 'Improves refinery yield and lowers fees per rank.',
-      tier: 3,
-      requiredLevel: 4,
-      maxRank: 2,
-      costPerRank: 1,
-      prerequisiteId: 'low-fee-contract',
-      effects: [
-        { stat: 'refineYieldMultiplier', multiplier: 1.1 },
-        { stat: 'refineFeeMultiplier', multiplier: 0.85 },
-      ],
-    },
-  ];
-
-  const progression: ProgressionConfig = {
-    xpThresholds: [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000],
-    startingLevel: 1,
-    skillPointsPerLevel: 1,
-    skillPointsAtStart: 0,
-    miningXpPerUnit: 1,
-    craftingXpPerRecipe: 5,
-    respecBaseCost: 100,
-    respecCostPerSpentPoint: 25,
-  };
-
-  const missions: MissionConfig = {
-    startingChapter: 1,
-    chapters: [
-      { chapter: 1, title: 'Station revival' },
-      { chapter: 2, title: 'Outer sectors' },
-      { chapter: 3, title: 'The sealed claim' },
+function createStoryConfig(): StoryConfig {
+  return {
+    speakers: [
+      { id: 'nine', name: 'Nine', portrait: '/assets/portraits/nine.png' },
+      { id: 'marrow', name: 'Marrow', portrait: '/assets/portraits/marrow.png' },
+      { id: 'vess', name: 'Vess', portrait: '/assets/portraits/vess.png' },
+      { id: 'log', name: "Previous owner's log" },
     ],
-    missions: [],
-    sideOrders: {
-      unlockedAfterChapter: 1,
-      baseXp: 25,
-      baseCredits: 40,
+    gateIds: ['inner-rim', 'deep-field', 'sealed-claim'],
+    itemNames: {
+      ore: 'raw ore',
+      rimstone: 'rimstone',
+      'deep-cobalt': 'deep cobalt',
+      voidglass: 'voidglass',
+      ingot: 'refined ingot',
+      alloy: 'alloy',
+      catalyst: 'catalyst',
+      'hull-panel': 'hull panel',
     },
+    timing: {
+      transmissionLineSeconds: 4.5,
+    },
+    chapters: [
+      {
+        id: 'chapter-1',
+        number: 1,
+        title: 'Wake the Belt',
+        unlockGateIds: ['inner-rim'],
+        outro: [
+          {
+            speaker: 'nine',
+            text: "Scan logged: 'For the claim that keeps its promises.' I don't remember installing that plaque.",
+          },
+          {
+            speaker: 'marrow',
+            text: 'Inner rim gate is open. Try not to spend my credits on rocks.',
+          },
+        ],
+      },
+      {
+        id: 'chapter-2',
+        number: 2,
+        title: 'Outer Sectors',
+        unlockGateIds: ['deep-field'],
+        outro: [
+          {
+            speaker: 'vess',
+            text: 'Deep field relay is the last stop before the sealed claim. Whoever is sealing the belt reroutes cargo through it.',
+          },
+          {
+            speaker: 'marrow',
+            text: 'Deep field gate unlocked. The Consortium is asking questions. Do not answer them.',
+          },
+        ],
+      },
+      {
+        id: 'chapter-3',
+        number: 3,
+        title: 'The Sealed Claim',
+        unlockGateIds: ['sealed-claim'],
+      },
+    ],
+    missions: [
+      {
+        id: 'm01',
+        chapterId: 'chapter-1',
+        title: 'Wake-Up Call',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: 'Berth Nine, ship online. Good morning, miner. Or evening. Time is a little loose out here.',
+          },
+          {
+            speaker: 'nine',
+            text: "The claim is decommissioned, the reactor is sulking, and the broker wants a word. Let's prove the old rig still bites — mine six units of raw ore.",
+          },
+        ],
+        objectives: [
+          {
+            id: 'mine-ore',
+            verb: 'mine',
+            oreTypeId: 'ore',
+            amount: 6,
+            description: 'Mine 6 units of raw ore',
+          },
+        ],
+        rewards: { credits: 40, xp: 30 },
+        completionLines: [
+          {
+            speaker: 'nine',
+            text: 'Six units and no explosions. I call that a roaring success.',
+          },
+        ],
+      },
+      {
+        id: 'm02',
+        chapterId: 'chapter-1',
+        title: "Broker's Due",
+        speaker: 'marrow',
+        transmission: [
+          {
+            speaker: 'marrow',
+            text: "I'm Marrow. I hold the paper on your berth and most of your air.",
+          },
+          {
+            speaker: 'marrow',
+            text: 'Dock at Belt Station 9 and sell me six units of raw ore. Consider it a first installment on my patience.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'deliver-ore',
+            verb: 'deliver',
+            itemId: 'ore',
+            amount: 6,
+            description: 'Deliver 6 units of raw ore to the station',
+          },
+        ],
+        rewards: { credits: 60, xp: 35 },
+        completionLines: [
+          {
+            speaker: 'marrow',
+            text: 'Huh. You actually pay. Mark the calendar.',
+          },
+        ],
+      },
+      {
+        id: 'm03',
+        chapterId: 'chapter-1',
+        title: 'Feed the Furnace',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: "Marrow's order book wants shiny things, not rocks. The refinery is still warm.",
+          },
+          {
+            speaker: 'nine',
+            text: 'Turn two refined ingots into the station hopper. The assay office counts them as delivered.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'deliver-ingots',
+            verb: 'deliver',
+            itemId: 'ingot',
+            amount: 2,
+            description: 'Deliver 2 refined ingots',
+          },
+        ],
+        rewards: { credits: 80, xp: 40 },
+        completionLines: [
+          {
+            speaker: 'nine',
+            text: "Ingots accepted. The furnace coughs, but it's a happy cough.",
+          },
+        ],
+      },
+      {
+        id: 'm04',
+        chapterId: 'chapter-1',
+        title: 'First Order',
+        speaker: 'marrow',
+        transmission: [
+          {
+            speaker: 'marrow',
+            text: 'A buyer in the inner rim wants one alloy sample before they trust a decommissioned berth.',
+          },
+          {
+            speaker: 'marrow',
+            text: "Bring one alloy to the order board and dock at Belt Station 9. Don't make me send Vess.",
+          },
+        ],
+        objectives: [
+          {
+            id: 'dock-station',
+            verb: 'dock',
+            stationId: 'belt-station',
+            amount: 1,
+            description: 'Dock at Belt Station 9',
+          },
+          {
+            id: 'deliver-alloy',
+            verb: 'deliver',
+            itemId: 'alloy',
+            amount: 1,
+            description: 'Deliver 1 alloy',
+          },
+        ],
+        rewards: { credits: 100, xp: 50 },
+        completionLines: [
+          {
+            speaker: 'marrow',
+            text: 'First order filled. Your berth is officially less of a liability. Barely.',
+          },
+        ],
+      },
+      {
+        id: 'm05',
+        chapterId: 'chapter-1',
+        title: 'The Old Berth',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: 'One more thing before the outer gates open. The previous owner left a plaque on the old berth.',
+          },
+          {
+            speaker: 'nine',
+            text: "Scan the founders' plaque, then dock. I want to know whose ghost I've been dusting around.",
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-plaque',
+            verb: 'scan',
+            targetId: 'founders-plaque',
+            amount: 1,
+            description: "Scan the previous owner's plaque",
+          },
+          {
+            id: 'dock-station',
+            verb: 'dock',
+            stationId: 'belt-station',
+            amount: 1,
+            description: 'Dock at Belt Station 9',
+          },
+        ],
+        rewards: { credits: 120, xp: 60 },
+      },
+      {
+        id: 'm06',
+        chapterId: 'chapter-2',
+        title: 'Inner Rim Run',
+        speaker: 'marrow',
+        transmission: [
+          {
+            speaker: 'marrow',
+            text: 'Inner rim gate is open. Rimstone runs deep and pays better than dirt.',
+          },
+          {
+            speaker: 'marrow',
+            text: 'Fly through, mine eight units of rimstone, and come back richer.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'travel-inner-rim',
+            verb: 'travel',
+            sectorId: 'inner-rim',
+            amount: 1,
+            description: 'Travel to the inner rim',
+          },
+          {
+            id: 'mine-rimstone',
+            verb: 'mine',
+            oreTypeId: 'rimstone',
+            amount: 8,
+            description: 'Mine 8 units of rimstone',
+          },
+        ],
+        rewards: { credits: 150, xp: 70 },
+        completionLines: [
+          {
+            speaker: 'nine',
+            text: "Rimstone signature confirmed. You're in the outer rim now.",
+          },
+        ],
+      },
+      {
+        id: 'm07',
+        chapterId: 'chapter-2',
+        title: 'Rival Salvager',
+        speaker: 'vess',
+        transmission: [
+          {
+            speaker: 'vess',
+            text: "You're the new name on Berth Nine? Cute. I'm Vess. I salvage what the belt forgets.",
+          },
+          {
+            speaker: 'vess',
+            text: "There's a beacon of mine in the inner rim. Scan it so I know you're not a claim jumper — then deliver eight rimstone to prove you can pay your way.",
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-vess-beacon',
+            verb: 'scan',
+            targetId: 'vess-beacon',
+            amount: 1,
+            description: "Scan Vess's beacon",
+          },
+          {
+            id: 'deliver-rimstone',
+            verb: 'deliver',
+            itemId: 'rimstone',
+            amount: 8,
+            description: 'Deliver 8 rimstone',
+          },
+        ],
+        rewards: { credits: 180, xp: 80 },
+        completionLines: [
+          {
+            speaker: 'vess',
+            text: "Fine. You can read a scanner. Maybe we'll get along. Maybe.",
+          },
+        ],
+      },
+      {
+        id: 'm08',
+        chapterId: 'chapter-2',
+        title: 'The Derelict Claim',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: 'Vess mentioned a derelict in the inner rim — older than my records. Two log shards are still broadcasting.',
+          },
+          {
+            speaker: 'nine',
+            text: 'Scan both. I have a bad feeling about the punctuation in that sentence.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-log-1',
+            verb: 'scan',
+            targetId: 'derelict-log-1',
+            amount: 1,
+            description: 'Scan the first derelict log shard',
+          },
+          {
+            id: 'scan-log-2',
+            verb: 'scan',
+            targetId: 'derelict-log-2',
+            amount: 1,
+            description: 'Scan the second derelict log shard',
+          },
+        ],
+        rewards: { credits: 200, xp: 90 },
+        completionLines: [
+          {
+            speaker: 'log',
+            text: "Log recovered: 'They sealed the claim because it keeps its promises. Do not let them open it.'",
+          },
+          {
+            speaker: 'nine',
+            text: "Well. That's not ominous at all.",
+          },
+        ],
+      },
+      {
+        id: 'm09',
+        chapterId: 'chapter-2',
+        title: "Marrow's Margin",
+        speaker: 'marrow',
+        transmission: [
+          {
+            speaker: 'marrow',
+            text: 'I have a station that runs on credit and a miner who runs on stubborn. Catalyst moves fast on the exchange.',
+          },
+          {
+            speaker: 'marrow',
+            text: 'Bring one catalyst and six rimstone to the board.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'deliver-catalyst',
+            verb: 'deliver',
+            itemId: 'catalyst',
+            amount: 1,
+            description: 'Deliver 1 catalyst',
+          },
+          {
+            id: 'deliver-rimstone',
+            verb: 'deliver',
+            itemId: 'rimstone',
+            amount: 6,
+            description: 'Deliver 6 rimstone',
+          },
+        ],
+        rewards: { credits: 240, xp: 100 },
+        completionLines: [
+          {
+            speaker: 'marrow',
+            text: "Margin made. You're learning.",
+          },
+        ],
+      },
+      {
+        id: 'm10',
+        chapterId: 'chapter-2',
+        title: 'Sealed Frequencies',
+        speaker: 'vess',
+        transmission: [
+          {
+            speaker: 'vess',
+            text: "The beacon chirped something odd. Someone's sealing the outer sectors, and it's not the belt authority.",
+          },
+          {
+            speaker: 'vess',
+            text: 'Scan my transponder, then dock at Belt Station 9. I will meet you on your station comms.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-vess-transponder',
+            verb: 'scan',
+            targetId: 'vess-transponder',
+            amount: 1,
+            description: "Scan Vess's transponder",
+          },
+          {
+            id: 'dock-station',
+            verb: 'dock',
+            stationId: 'belt-station',
+            amount: 1,
+            description: 'Dock at Belt Station 9',
+          },
+        ],
+        rewards: { credits: 280, xp: 110 },
+      },
+      {
+        id: 'm11',
+        chapterId: 'chapter-3',
+        title: 'Deep Field',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: "Deep field. Cold, dark, and full of rock that thinks it's a business model.",
+          },
+          {
+            speaker: 'nine',
+            text: 'Mine eight units of deep cobalt. And yes, the cobalt is judging you.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'travel-deep-field',
+            verb: 'travel',
+            sectorId: 'deep-field',
+            amount: 1,
+            description: 'Travel to the deep field',
+          },
+          {
+            id: 'mine-cobalt',
+            verb: 'mine',
+            oreTypeId: 'deep-cobalt',
+            amount: 8,
+            description: 'Mine 8 units of deep cobalt',
+          },
+        ],
+        rewards: { credits: 300, xp: 120 },
+        completionLines: [
+          {
+            speaker: 'nine',
+            text: 'Cobalt secured. The relay should be nearby.',
+          },
+        ],
+      },
+      {
+        id: 'm12',
+        chapterId: 'chapter-3',
+        title: 'The Relay',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: "Two relay fragments are still humming. I'm going to want to hear this.",
+          },
+          {
+            speaker: 'nine',
+            text: "Scan them both. Then I'll tell you what the punctuation means.",
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-relay-1',
+            verb: 'scan',
+            targetId: 'deep-relay-1',
+            amount: 1,
+            description: 'Scan the first deep field relay fragment',
+          },
+          {
+            id: 'scan-relay-2',
+            verb: 'scan',
+            targetId: 'deep-relay-2',
+            amount: 1,
+            description: 'Scan the second deep field relay fragment',
+          },
+        ],
+        rewards: { credits: 350, xp: 130 },
+        unlockGateIds: ['sealed-claim'],
+        completionLines: [
+          {
+            speaker: 'log',
+            text: "Log recovered: 'I sealed the claim to keep the Consortium's debt collectors out. The debt is not the ore. The debt is the signature.'",
+          },
+          {
+            speaker: 'marrow',
+            text: "That's enough archaeology. The sealed claim gate is unlocked. Come home.",
+          },
+        ],
+      },
+      {
+        id: 'm13',
+        chapterId: 'chapter-3',
+        title: 'Into the Sealed Claim',
+        speaker: 'vess',
+        transmission: [
+          {
+            speaker: 'vess',
+            text: "The sealed claim gate just cracked. I'm not brave enough to go first.",
+          },
+          {
+            speaker: 'vess',
+            text: 'Go through. Voidglass runs there, and so do answers.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'travel-sealed-claim',
+            verb: 'travel',
+            sectorId: 'sealed-claim',
+            amount: 1,
+            description: 'Travel to the sealed claim',
+          },
+          {
+            id: 'mine-voidglass',
+            verb: 'mine',
+            oreTypeId: 'voidglass',
+            amount: 8,
+            description: 'Mine 8 units of voidglass',
+          },
+        ],
+        rewards: { credits: 400, xp: 140 },
+      },
+      {
+        id: 'm14',
+        chapterId: 'chapter-3',
+        title: 'The Truth in the Void',
+        speaker: 'nine',
+        transmission: [
+          {
+            speaker: 'nine',
+            text: "The claim's core is still awake. It's the previous owner's last ledger.",
+          },
+          {
+            speaker: 'nine',
+            text: 'Scan the core and bring six units of voidglass back to the board. The truth has a delivery fee.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'scan-claim-core',
+            verb: 'scan',
+            targetId: 'claim-core',
+            amount: 1,
+            description: "Scan the claim's core ledger",
+          },
+          {
+            id: 'deliver-voidglass',
+            verb: 'deliver',
+            itemId: 'voidglass',
+            amount: 6,
+            description: 'Deliver 6 voidglass',
+          },
+        ],
+        rewards: { credits: 450, xp: 150 },
+        completionLines: [
+          {
+            speaker: 'log',
+            text: "Log recovered: 'The debt is in Marrow's name, not yours. I hid the claim so it could not be used as collateral. Forgive me.'",
+          },
+          {
+            speaker: 'marrow',
+            text: 'That... explains the paperwork. And my blood pressure.',
+          },
+        ],
+      },
+      {
+        id: 'm15',
+        chapterId: 'chapter-3',
+        title: 'The Debt',
+        speaker: 'marrow',
+        transmission: [
+          {
+            speaker: 'marrow',
+            text: 'So the claim is yours, the debt is mine, and the Consortium is furious at both of us. Partnership material.',
+          },
+          {
+            speaker: 'marrow',
+            text: 'Build one hull panel from the claim goods and dock at Belt Station 9. I will sign the ledger myself.',
+          },
+        ],
+        objectives: [
+          {
+            id: 'deliver-hull-panel',
+            verb: 'deliver',
+            itemId: 'hull-panel',
+            amount: 1,
+            description: 'Deliver 1 hull panel',
+          },
+          {
+            id: 'dock-station',
+            verb: 'dock',
+            stationId: 'belt-station',
+            amount: 1,
+            description: 'Dock at Belt Station 9',
+          },
+        ],
+        rewards: { credits: 600, xp: 200 },
+      },
+    ],
+    sideOrders: [
+      {
+        id: 'side-ore-quota',
+        title: 'Station Ore Quota',
+        description: 'Deliver 12 units of raw ore to the station order board.',
+        minChapter: 1,
+        objective: { verb: 'deliver', itemId: 'ore', amount: 12 },
+        rewards: { credits: 90, xp: 20 },
+      },
+      {
+        id: 'side-rimstone-run',
+        title: 'Rimstone Run',
+        description: 'Deliver 8 units of rimstone to the station order board.',
+        minChapter: 2,
+        objective: { verb: 'deliver', itemId: 'rimstone', amount: 8 },
+        rewards: { credits: 130, xp: 30 },
+      },
+      {
+        id: 'side-voidglass-errand',
+        title: 'Voidglass Errand',
+        description: 'Deliver 4 units of voidglass to the station order board.',
+        minChapter: 3,
+        objective: { verb: 'deliver', itemId: 'voidglass', amount: 4 },
+        rewards: { credits: 220, xp: 45 },
+      },
+    ],
+    generatedOrders: {
+      boardSize: 3,
+      items: [
+        { verb: 'mine', itemId: 'ore', minAmount: 8, maxAmount: 14, creditsPerUnit: 10, xpPerUnit: 3 },
+        { verb: 'deliver', itemId: 'rimstone', minAmount: 4, maxAmount: 10, creditsPerUnit: 16, xpPerUnit: 5 },
+        { verb: 'deliver', itemId: 'deep-cobalt', minAmount: 4, maxAmount: 8, creditsPerUnit: 22, xpPerUnit: 7 },
+        { verb: 'deliver', itemId: 'voidglass', minAmount: 3, maxAmount: 6, creditsPerUnit: 32, xpPerUnit: 10 },
+        { verb: 'deliver', itemId: 'ingot', minAmount: 2, maxAmount: 4, creditsPerUnit: 45, xpPerUnit: 12 },
+        { verb: 'deliver', itemId: 'alloy', minAmount: 1, maxAmount: 2, creditsPerUnit: 80, xpPerUnit: 20 },
+        { verb: 'deliver', itemId: 'catalyst', minAmount: 1, maxAmount: 2, creditsPerUnit: 75, xpPerUnit: 18 },
+        { verb: 'deliver', itemId: 'hull-panel', minAmount: 1, maxAmount: 1, creditsPerUnit: 140, xpPerUnit: 30 },
+      ],
+    },
+    epilogue: [
+      {
+        speaker: 'nine',
+        text: 'Ledger closed. Berth Nine registered to a miner with a questionable ship and excellent taste in inherited debts.',
+      },
+      {
+        speaker: 'marrow',
+        text: "We're square. Not friends. Square. Though I will admit the belt looks better with a station that works.",
+      },
+      {
+        speaker: 'vess',
+        text: "Don't get sentimental. I will still out-salvage you next season.",
+      },
+      {
+        speaker: 'log',
+        text: "Log closed: 'To whoever kept the promise — the belt remembers. Spend it well.'",
+      },
+      {
+        speaker: 'nine',
+        text: 'Post-game sandbox active: all gates open, order board spinning new contracts. The stars, as they say, are the limit.',
+      },
+    ],
   };
+}
 
-  const hazards: HazardsConfig = {
-    hull: {
-      max: 100,
-      repairCostPerPoint: 2,
-      towCargoLossFraction: 0.5,
-      towHomeSectorId: 'home-belt',
-    },
-    driftingRock: {
-      damagePerHit: 25,
-      speed: 60,
-      radius: 30,
-    },
-    debrisField: {
-      damagePerSecond: 8,
-    },
-    ionStorm: {
-      damagePerSecond: 6,
-    },
-  };
+const CRAFTED_GOODS: CraftedGoodDef[] = [
+  { id: 'ingot', name: 'Refined ingot', pricePerUnit: 18 },
+  { id: 'alloy', name: 'Alloy', pricePerUnit: 65 },
+  { id: 'catalyst', name: 'Catalyst', pricePerUnit: 70 },
+  { id: 'hull-panel', name: 'Hull panel', pricePerUnit: 85 },
+];
 
+const RECIPES: RecipeDef[] = [
+  {
+    id: 'ingot',
+    name: 'Refined ingot',
+    tier: 1,
+    inputs: [{ category: 'ore', amount: 2 }],
+    output: { itemId: 'ingot', amount: 1 },
+    fee: 2,
+    description: 'Smelt 2 units of raw ore into 1 refined ingot.',
+  },
+  {
+    id: 'alloy',
+    name: 'Alloy',
+    tier: 2,
+    inputs: [{ itemId: 'ingot', amount: 3 }],
+    output: { itemId: 'alloy', amount: 1 },
+    fee: 0,
+    description: 'Combine 3 refined ingots into 1 alloy.',
+  },
+  {
+    id: 'catalyst',
+    name: 'Catalyst',
+    tier: 2,
+    inputs: [
+      { itemId: 'ingot', amount: 2 },
+      { category: 'ore', amount: 1 },
+    ],
+    output: { itemId: 'catalyst', amount: 1 },
+    fee: 0,
+    description: 'Combine 2 refined ingots and 1 raw ore into 1 catalyst.',
+  },
+  {
+    id: 'hull-panel',
+    name: 'Hull panel',
+    tier: 2,
+    inputs: [{ itemId: 'ingot', amount: 4 }],
+    output: { itemId: 'hull-panel', amount: 1 },
+    fee: 0,
+    description: 'Roll 4 refined ingots into 1 hull panel.',
+  },
+];
+
+const SKILL_TREE: SkillNodeDef[] = [
+  // Ship branch: handling, hull and cargo.
+  {
+    id: 'expanded-hold',
+    branch: 'ship',
+    name: 'Expanded hold',
+    description: 'Adds +20 cargo capacity (20 → 40).',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 1,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'cargoCapacity', add: 20 }],
+  },
+  {
+    id: 'reinforced-frame',
+    branch: 'ship',
+    name: 'Reinforced frame',
+    description: 'Adds +20 maximum hull per rank.',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 3,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'hullMax', add: 20 }],
+  },
+  {
+    id: 'thruster-tuning',
+    branch: 'ship',
+    name: 'Thruster tuning',
+    description: 'Increases thrust acceleration by 15% per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'expanded-hold',
+    effects: [{ stat: 'thrustAcceleration', multiplier: 1.15 }],
+  },
+  {
+    id: 'vector-thrusters',
+    branch: 'ship',
+    name: 'Vector thrusters',
+    description: 'Raises top speed and handling per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'reinforced-frame',
+    effects: [
+      { stat: 'maxSpeed', multiplier: 1.1 },
+      { stat: 'dragMultiplier', multiplier: 0.9 },
+    ],
+  },
+  {
+    id: 'ablative-plating',
+    branch: 'ship',
+    name: 'Ablative plating',
+    description: 'Reduces hazard damage taken per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'thruster-tuning',
+    effects: [{ stat: 'damageResistance', add: 0.1 }],
+  },
+  {
+    id: 'deep-hold',
+    branch: 'ship',
+    name: 'Deep hold',
+    description: 'Adds +15 cargo capacity and +10 maximum hull per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'vector-thrusters',
+    effects: [
+      { stat: 'cargoCapacity', add: 15 },
+      { stat: 'hullMax', add: 10 },
+    ],
+  },
+
+  // Tool branch: range, arc and mining rate.
+  {
+    id: 'improved-mining-laser',
+    branch: 'tool',
+    name: 'Improved mining laser',
+    description: 'Doubles mining rate.',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 1,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'miningRate', multiplier: 2 }],
+  },
+  {
+    id: 'focused-beam',
+    branch: 'tool',
+    name: 'Focused beam',
+    description: 'Extends mining range by 25 per rank.',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 3,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'miningRange', add: 25 }],
+  },
+  {
+    id: 'wide-arc-emitter',
+    branch: 'tool',
+    name: 'Wide-arc emitter',
+    description: 'Widens the mining beam arc by 12 degrees per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'improved-mining-laser',
+    effects: [{ stat: 'miningArcDegrees', add: 12 }],
+  },
+  {
+    id: 'long-reach-lens',
+    branch: 'tool',
+    name: 'Long-reach lens',
+    description: 'Extends mining range by 40 per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'focused-beam',
+    effects: [{ stat: 'miningRange', add: 40 }],
+  },
+  {
+    id: 'overcharged-emitter',
+    branch: 'tool',
+    name: 'Overcharged emitter',
+    description: 'Multiplies mining rate by 1.3 per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'wide-arc-emitter',
+    effects: [{ stat: 'miningRate', multiplier: 1.3 }],
+  },
+  {
+    id: 'sweeper-array',
+    branch: 'tool',
+    name: 'Sweeper array',
+    description: 'Extends mining range by 20 and arc by 15 degrees per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'long-reach-lens',
+    effects: [
+      { stat: 'miningRange', add: 20 },
+      { stat: 'miningArcDegrees', add: 15 },
+    ],
+  },
+
+  // Trade branch: prices, refinery yield/fees and contracts.
+  {
+    id: 'licensed-trader',
+    branch: 'trade',
+    name: 'Licensed trader',
+    description: 'Increases sale prices by 5% per rank.',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 3,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'sellPriceMultiplier', multiplier: 1.05 }],
+  },
+  {
+    id: 'efficient-refinery',
+    branch: 'trade',
+    name: 'Efficient refinery',
+    description: 'Improves refinery yield by 10% per rank.',
+    tier: 1,
+    requiredLevel: 1,
+    maxRank: 3,
+    costPerRank: 1,
+    prerequisiteId: null,
+    effects: [{ stat: 'refineYieldMultiplier', multiplier: 1.1 }],
+  },
+  {
+    id: 'broker-contacts',
+    branch: 'trade',
+    name: 'Broker contacts',
+    description: 'Increases sale prices by 8% per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'licensed-trader',
+    effects: [{ stat: 'sellPriceMultiplier', multiplier: 1.08 }],
+  },
+  {
+    id: 'low-fee-contract',
+    branch: 'trade',
+    name: 'Low-fee contract',
+    description: 'Reduces refinery fees by 25% per rank.',
+    tier: 2,
+    requiredLevel: 2,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'efficient-refinery',
+    effects: [{ stat: 'refineFeeMultiplier', multiplier: 0.75 }],
+  },
+  {
+    id: 'contract-broker',
+    branch: 'trade',
+    name: 'Contract broker',
+    description: 'Increases contract rewards by 15% per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'broker-contacts',
+    effects: [{ stat: 'contractRewardMultiplier', multiplier: 1.15 }],
+  },
+  {
+    id: 'master-refiner',
+    branch: 'trade',
+    name: 'Master refiner',
+    description: 'Improves refinery yield and lowers fees per rank.',
+    tier: 3,
+    requiredLevel: 4,
+    maxRank: 2,
+    costPerRank: 1,
+    prerequisiteId: 'low-fee-contract',
+    effects: [
+      { stat: 'refineYieldMultiplier', multiplier: 1.1 },
+      { stat: 'refineFeeMultiplier', multiplier: 0.85 },
+    ],
+  },
+];
+
+const PROGRESSION: ProgressionConfig = {
+  xpThresholds: [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000],
+  startingLevel: 1,
+  skillPointsPerLevel: 1,
+  skillPointsAtStart: 0,
+  miningXpPerUnit: 1,
+  craftingXpPerRecipe: 5,
+  respecBaseCost: 100,
+  respecCostPerSpentPoint: 25,
+};
+
+const HAZARDS: HazardsConfig = {
+  hull: {
+    max: 100,
+    repairCostPerPoint: 2,
+    towCargoLossFraction: 0.5,
+    towHomeSectorId: 'home-belt',
+  },
+  driftingRock: {
+    damagePerHit: 25,
+    speed: 60,
+    radius: 30,
+  },
+  debrisField: {
+    damagePerSecond: 8,
+  },
+  ionStorm: {
+    damagePerSecond: 6,
+  },
+};
+
+export function createDefaultConfig(): GameConfig {
   return {
     fixedTimestep: 1 / 60,
-    sector: {
-      width: 2000,
-      height: 1200,
-    },
+    startSectorId: 'home-belt',
+    startingChapter: 1,
+    sectors: createSectors(),
     view: {
       padding: 60,
+      tiltDegrees: 25,
     },
     ship: {
       radius: 12,
-      spawn: { x: 820, y: STATION_Y },
       thrustAcceleration: 340,
       drag: 0.55,
       maxSpeed: 240,
-    },
-    station: { ...homeStation },
-    asteroids: {
-      slots: cloneSlots(homeAsteroidSlots),
-      oreTypeId: 'ore',
-      orePerAsteroid: 10,
-      respawnDelay: 10,
     },
     mining: {
       range: 170,
@@ -622,14 +1352,32 @@ export function createDefaultConfig(): GameConfig {
     cargo: {
       capacity: 20,
     },
-    oreTypes,
-    craftedGoods,
-    recipes,
-    sectors,
-    skillTree,
-    progression,
-    missions,
-    hazards,
+    oreTypes: [
+      { id: 'ore', name: 'Raw ore', pricePerUnit: 5 },
+      { id: 'rimstone', name: 'Rimstone', pricePerUnit: 12 },
+      { id: 'deep-cobalt', name: 'Deep cobalt', pricePerUnit: 25 },
+      { id: 'voidglass', name: 'Voidglass', pricePerUnit: 50 },
+    ],
+    craftedGoods: CRAFTED_GOODS.map((good) => ({ ...good })),
+    recipes: RECIPES.map((recipe) => ({
+      ...recipe,
+      inputs: recipe.inputs.map((input) => ({ ...input })),
+      output: { ...recipe.output },
+    })),
+    skillTree: SKILL_TREE.map((node) => ({
+      ...node,
+      effects: node.effects.map((effect) => ({ ...effect })),
+    })),
+    progression: {
+      ...PROGRESSION,
+      xpThresholds: [...PROGRESSION.xpThresholds],
+    },
+    hazards: {
+      hull: { ...HAZARDS.hull },
+      driftingRock: { ...HAZARDS.driftingRock },
+      debrisField: { ...HAZARDS.debrisField },
+      ionStorm: { ...HAZARDS.ionStorm },
+    },
     economy: {
       startingCredits: 0,
     },
@@ -659,6 +1407,7 @@ export function createDefaultConfig(): GameConfig {
       gamepadDeadzone: 0.25,
       mouseMoveThreshold: 6,
     },
+    story: createStoryConfig(),
   };
 }
 
