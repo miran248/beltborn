@@ -25,6 +25,10 @@ const audioSources = import.meta.glob('../src/audio/*.ts', {
   import: 'default',
   eager: true,
 }) as Record<string, string>;
+const textSources = import.meta.glob(
+  ['../src/**/*.{ts,css}', '../*.md', '../index.html', '../vite.config.ts'],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
 
 /** Module specifiers of runtime (non type-only) import statements. */
 function runtimeImports(source: string): string[] {
@@ -47,6 +51,14 @@ describe('module boundaries', () => {
       expect(source).not.toMatch(
         /\b(window|document|navigator|localStorage|sessionStorage|fetch|performance|requestAnimationFrame|HTMLCanvasElement)\b/,
       );
+    }
+  });
+
+  it('commits no git merge conflict markers in source, styles or docs', () => {
+    expect(Object.keys(textSources).length).toBeGreaterThan(10);
+    const marker = new RegExp('^(<' + '{7}|' + '=' + '{7}|' + '>' + '{7})', 'm');
+    for (const [file, source] of Object.entries(textSources)) {
+      expect(marker.test(source), `${file} has conflict markers`).toBe(false);
     }
   });
 
